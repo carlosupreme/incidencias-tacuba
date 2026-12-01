@@ -1,0 +1,34 @@
+{
+  "name": "incidencias-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --watch --env-file-if-exists=../.env src/index.ts",
+    "start": "node --env-file-if-exists=../.env dist/index.js",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "create:admin": "node --env-file-if-exists=../.env src/scripts/createAdmin.ts",
+    "import:excel": "node --env-file-if-exists=../.env src/scripts/importExcel.ts",
+    "demo:seed": "DATA_DIR=../data-demo DEMO_MODE=true node src/scripts/seedDemo.ts",
+    "demo": "DATA_DIR=../data-demo DEMO_MODE=true WEB_DIR=../frontend/dist node --env-file-if-exists=../.env src/index.ts",
+    "demo:area": "DATA_DIR=../data-demo DEMO_MODE=true node src/scripts/addDemoArea.ts"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "express": "^5.3.0",
+    "openai": "^7.62.0",
+    "web-push": "^4.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.2",
+    "@types/web-push": "^3.6.4",
+    "typescript": "^7.0.2"
+  }
+}

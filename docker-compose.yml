@@ -1,0 +1,127 @@
+# Bitácora de incidencias + Evolution API, todo en el servidor local (Ubuntu).
+#
+#   cp .env.example .env   # y edita los valores
+#   docker compose up -d --build
+#
+# Hacia la red local sólo se publican los puertos 80 y 443 (Caddy). Evolution,
+# Postgres y Redis no quedan expuestos fuera del servidor.
+#
+# En el servidor de producción se instala con: sudo ./deploy/instalar.sh
+
+# Los registros de Docker crecen sin límite si no se rotan: hasta 30 MB por servicio.
+x-logs: &logs
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  app:
+    build: .
+    image: bitacora-app
+    restart: unless-stopped
+    <<: *logs
+    environment:
+      APP_TZ: ${APP_TZ:-America/Mexico_City}
+      SECURE_COOKIES: "true"
+      EVOLUTION_API_URL: http://evolution:8080
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:?Falta EVOLUTION_API_KEY en .env}
+      EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-incidencias}
+      # Evolution le habla al backend por la red interna de Docker.
+      WEBHOOK_BASE_URL: http://app:3000
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:sistemas@example.com}
+      AI_PROVIDER: ${AI_PROVIDER:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-gpt-5.4-mini}
+      AI_CHAT_MODEL: ${AI_CHAT_MODEL:-gpt-5.4-mini}
+      AI_TRANSCRIBE_MODEL: ${AI_TRANSCRIBE_MODEL:-gpt-transcribe}
+      AI_QUIET_SECONDS: ${AI_QUIET_SECONDS:-30}
+    volumes:
+      # Base de datos y fotos/videos. Es lo que hay que respaldar.
+      - ./data:/data
+    depends_on:
+      - evolution
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    <<: *logs
+    environment:
+      SERVER_IP: ${SERVER_IP:?Falta SERVER_IP en .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+  evolution:
+    image: evoapicloud/evolution-api:v2.3.7
+    restart: unless-stopped
+    <<: *logs
+    # Sólo accesible desde el propio servidor (para el Manager: http://localhost:8080/manager).
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SERVER_TYPE: http
+      SERVER_PORT: "8080"
+      SERVER_URL: http://evolution:8080
+      TZ: ${APP_TZ:-America/Mexico_City}
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY}
+      AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES: "false"
+      DATABASE_ENABLED: "true"
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://evolution:${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}@postgres:5432/evolution
+      DATABASE_CONNECTION_CLIENT_NAME: bitacora
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      # Evolution necesita el mensaje guardado para volver a descargar un video
+      # que no cupo en el webhook.
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "true"
+      DATABASE_SAVE_MESSAGE_UPDATE: "false"
+      DATABASE_SAVE_DATA_CONTACTS: "true"
+      DATABASE_SAVE_DATA_CHATS: "true"
+      DATABASE_SAVE_DATA_HISTORIC: "false"
+      CACHE_REDIS_ENABLED: "true"
+      CACHE_REDIS_URI: redis://redis:6379/6
+      CACHE_REDIS_PREFIX_KEY: evolution
+      CACHE_REDIS_SAVE_INSTANCES: "false"
+      CACHE_LOCAL_ENABLED: "false"
+      # Nunca borrar la instancia por inactividad: habría que volver a escanear el QR.
+      DEL_INSTANCE: "false"
+      CONFIG_SESSION_PHONE_CLIENT: Bitacora
+      CONFIG_SESSION_PHONE_NAME: Chrome
+      LANGUAGE: es
+      LOG_LEVEL: ERROR,WARN,INFO
+    volumes:
+      - evolution_instances:/evolution/instances
+    depends_on:
+      - postgres
+      - redis
+
+  postgres:
+    image: postgres:15
+    restart: unless-stopped
+    <<: *logs
+    environment:
+      POSTGRES_DB: evolution
+      POSTGRES_USER: evolution
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    <<: *logs
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+
+volumes:
+  caddy_data:
+  caddy_config:
+  evolution_instances:
+  postgres_data:
+  redis_data:

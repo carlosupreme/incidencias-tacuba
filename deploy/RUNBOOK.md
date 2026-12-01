@@ -1,0 +1,159 @@
+# Runbook: instalar la Bitácora en el servidor de Tacuba
+
+Levanta en Docker la app, Evolution API (WhatsApp), Postgres, Redis y Caddy (HTTPS con certificado local). Todo se hace con un comando y se puede repetir para actualizar.
+
+## 0. Antes de empezar
+
+| Necesitas | Por qué |
+|---|---|
+| Ubuntu Server 22.04 o 24.04, con 2 GB de RAM y 20 GB libres | Docker y las fotos de los reportes |
+| Acceso por SSH con un usuario que tenga `sudo` | El instalador corre como root |
+| Salida a internet desde el servidor | Descargar Docker e imágenes; WhatsApp, OpenAI y push |
+| **IP fija** para el servidor | El certificado y los accesos de los teléfonos van ligados a la IP |
+| La llave de OpenAI (opcional) | Sin ella la app funciona con captura manual |
+
+Para la IP fija, lo más simple es una **reserva DHCP** en el router (amarrar la MAC del servidor a una IP). Si la IP cambia, se corrige volviendo a correr el instalador (sección 6).
+
+Comprueba el acceso desde tu computadora:
+
+```bash
+ssh usuario@IP-DEL-SERVIDOR 'lsb_release -ds && hostname -I'
+```
+
+## 1. Instalar (un comando, desde tu computadora)
+
+En la carpeta del proyecto:
+
+```bash
+./deploy/publicar.sh usuario@IP-DEL-SERVIDOR
+```
+
+Esto empaqueta el código, lo copia por SSH a `/opt/bitacora` y corre `deploy/instalar.sh` en el servidor. Te pedirá la contraseña de `sudo`, la llave de OpenAI (Enter para omitir) y un correo de contacto para las notificaciones push.
+
+El instalador hace, en orden:
+
+1. Instala Docker desde el repositorio oficial, si no está.
+2. Crea `/opt/bitacora/.env` con la IP detectada y contraseñas generadas al azar (permisos 600).
+3. Pone el servidor en hora de México si estaba en UTC.
+4. Abre los puertos 22, 80 y 443 si `ufw` está activo.
+5. Construye la app y levanta los 5 servicios. La primera vez tarda de 3 a 6 minutos.
+6. Comprueba que la app responda por HTTPS con el certificado local.
+7. Crea el súper administrador `admin` (o el que pases con `--admin usuario "Nombre"`).
+8. Programa el respaldo diario a las 2:30.
+
+Al final muestra algo así. **Anota la contraseña**, no se vuelve a mostrar:
+
+```
+  App:              https://192.168.1.50
+  Certificado:      http://192.168.1.50/certificado.crt
+  Huella SHA-256:   5C:9C:CD:...:F3:8F
+  Usuario:          admin
+  Contraseña:       KCORuWazR2Gd
+```
+
+<details>
+<summary>Sin <code>publicar.sh</code> (a mano)</summary>
+
+```bash
+# En tu computadora
+tar -czf bitacora.tgz --exclude=./.env --exclude=./data --exclude=./data-demo --exclude=./demo \
+    --exclude=node_modules --exclude=./frontend/dist --exclude=./backend/dist .
+scp bitacora.tgz usuario@IP-DEL-SERVIDOR:/tmp/
+
+# En el servidor
+ssh usuario@IP-DEL-SERVIDOR
+sudo mkdir -p /opt/bitacora && sudo tar -xzf /tmp/bitacora.tgz -C /opt/bitacora
+sudo /opt/bitacora/deploy/instalar.sh
+```
+</details>
+
+## 2. Certificado HTTPS en cada dispositivo (una sola vez)
+
+Caddy firma, con su propia autoridad certificadora, un certificado para la IP del servidor. Para que el navegador confíe en él (y se pueda instalar la app y recibir notificaciones), cada dispositivo instala esa autoridad una vez:
+
+1. Desde el dispositivo abre `http://IP-DEL-SERVIDOR/certificado.crt`. Si quieres, compara la huella SHA-256 con la que mostró el instalador.
+2. Instálalo como autoridad de confianza:
+   - **Android:** Ajustes > Seguridad > Cifrado y credenciales > Instalar un certificado > Certificado de CA.
+   - **iPhone:** abre el perfil descargado en Ajustes, instálalo y luego actívalo en Ajustes > General > Información > Configuración de confianza de certificados.
+   - **Windows:** doble clic > Instalar certificado > Equipo local > Entidades de certificación raíz de confianza.
+   - **macOS:** doble clic, se abre Llaveros; en el certificado, Confiar > Siempre.
+3. Abre `https://IP-DEL-SERVIDOR`. En iPhone, agrega la app a la pantalla de inicio antes de activar las notificaciones en **Mi cuenta**.
+
+El certificado también queda en el servidor, por si prefieres copiarlo por SSH:
+
+```bash
+scp usuario@IP-DEL-SERVIDOR:/opt/bitacora/bitacora-ca.crt .
+```
+
+La autoridad dura 10 años y Caddy renueva solo el certificado del sitio. Reinstalar o cambiar de IP **no** cambia la autoridad: los dispositivos no tienen que volver a instalarla.
+
+## 3. Primer ingreso y WhatsApp
+
+1. Entra a `https://IP-DEL-SERVIDOR` con el usuario del paso 1 y cambia la contraseña en **Mi cuenta**.
+2. **Configuración > WhatsApp > Enlazar teléfono** y escanea el QR desde el teléfono del sistema (WhatsApp > Dispositivos vinculados).
+3. **Buscar grupos**, asigna cada grupo a su área y actívalo. El número debe estar dentro de cada grupo.
+4. Crea a las supervisoras en **Configuración > Personas**.
+
+## 4. Cargar la bitácora de Excel (opcional)
+
+```bash
+scp "Bitacora.xlsx" usuario@IP-DEL-SERVIDOR:/tmp/bitacora.xlsx
+ssh usuario@IP-DEL-SERVIDOR
+sudo mv /tmp/bitacora.xlsx /opt/bitacora/data/ && cd /opt/bitacora
+sudo docker compose exec app node dist/scripts/importExcel.js /data/bitacora.xlsx LAV
+```
+
+Se puede repetir: los folios que ya existen se saltan. Las contraseñas temporales de las supervisoras creadas se muestran una sola vez.
+
+## 5. Operación diaria
+
+Todos los comandos se corren en el servidor, dentro de `/opt/bitacora`. Después de la primera instalación tu usuario puede omitir `sudo` en `docker compose` (al volver a entrar por SSH).
+
+| Para | Comando |
+|---|---|
+| Ver estado | `docker compose ps` |
+| Ver registros | `docker compose logs -f --tail 100 app` (o `evolution`, `caddy`) |
+| Reiniciar todo | `docker compose restart` |
+| Detener / levantar | `docker compose down` / `docker compose up -d` |
+| Actualizar la app | Desde tu computadora: `./deploy/publicar.sh usuario@IP-DEL-SERVIDOR` |
+| Cambiar la llave de OpenAI | Edita `OPENAI_API_KEY` en `.env` y `docker compose up -d` |
+| Restablecer la contraseña de un admin | `docker compose exec app node dist/scripts/createAdmin.js admin "Nombre"` |
+| Respaldar ahora | `sudo ./deploy/respaldar.sh` |
+| Ver respaldos | `ls -lh /var/backups/bitacora` y `cat /var/log/bitacora-respaldo.log` |
+
+Los servicios arrancan solos al reiniciar el servidor.
+
+**Evolution Manager** (panel de WhatsApp) sólo escucha dentro del servidor. Para abrirlo desde tu computadora, con un túnel SSH:
+
+```bash
+ssh -L 8080:127.0.0.1:8080 usuario@IP-DEL-SERVIDOR
+# y en tu navegador: http://localhost:8080/manager  (la llave es EVOLUTION_API_KEY de .env)
+```
+
+## 6. Respaldos, restauración y cambios
+
+**Qué se respalda cada noche** en `/var/backups/bitacora` (se guardan 14): la base de la Bitácora, la sesión de WhatsApp (para no volver a escanear el QR) y una copia del `.env`. Las fotos y videos se copian a `media/` en la misma carpeta. Para tener una copia fuera del servidor:
+
+```bash
+rsync -a usuario@IP-DEL-SERVIDOR:/var/backups/bitacora/ ./respaldos-tacuba/
+```
+
+**Restaurar** (también sirve para mudarse a otro servidor: primero instala, luego restaura):
+
+```bash
+sudo ./deploy/restaurar.sh /var/backups/bitacora/bitacora-AAAAMMDD-HHMM.tgz
+```
+
+Pide escribir `RESTAURAR` y guarda lo que había en `data/antes-de-restaurar-*`.
+
+**Si cambió la IP del servidor:** `sudo ./deploy/instalar.sh` la detecta, la corrige y renueva el certificado del sitio. Para forzar una: `sudo ./deploy/instalar.sh --ip 192.168.1.60`. Avisa a todos la nueva dirección.
+
+## 7. Si algo falla
+
+| Síntoma | Qué revisar |
+|---|---|
+| El instalador dice que la app no arrancó | Muestra los registros de la app; casi siempre es el `.env`. Corrige y vuelve a correrlo |
+| El navegador marca "conexión no privada" | El dispositivo no tiene instalada la autoridad (paso 2) o se entra por otra IP |
+| No carga desde los teléfonos, sí desde el servidor | Firewall: `sudo ufw status`; que estén en la misma red |
+| WhatsApp desconectado | **Configuración > WhatsApp**; si pide QR, vuelve a enlazar. Registros: `docker compose logs evolution` |
+| Disco lleno | `df -h`; `docker system prune` libera imágenes viejas (no toca datos) |

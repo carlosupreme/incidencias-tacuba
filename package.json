@@ -1,0 +1,14 @@
+{
+  "name": "incidencias-tacuba",
+  "private": true,
+  "scripts": {
+    "install:all": "npm --prefix backend install && npm --prefix frontend install",
+    "dev:back": "npm --prefix backend run dev",
+    "dev:front": "npm --prefix frontend run dev",
+    "build": "npm --prefix backend run build && npm --prefix frontend run build",
+    "test": "npm --prefix backend test",
+    "start": "npm --prefix backend start",
+    "demo:seed": "npm --prefix backend run demo:seed --",
+    "demo": "npm --prefix frontend run build && npm --prefix backend run demo"
+  }
+}

@@ -1,0 +1,33 @@
+# HTTPS dentro de la red local, sin dominio ni internet.
+#
+# La PWA y las notificaciones push sólo existen sobre HTTPS. Caddy genera su
+# propia autoridad certificadora y firma un certificado para la IP del servidor;
+# cada teléfono o computadora debe instalar esa autoridad UNA vez (ver README).
+{
+	# Los navegadores no mandan el nombre del sitio cuando se entra por IP:
+	# sin esto Caddy no sabría qué certificado presentar.
+	default_sni {$SERVER_IP}
+}
+
+https://{$SERVER_IP} {
+	tls internal
+	encode zstd gzip
+	reverse_proxy app:3000 {
+		# Canal en vivo (SSE): sin esperar a llenar un búfer.
+		flush_interval -1
+	}
+}
+
+http://{$SERVER_IP} {
+	# El certificado raíz se descarga por HTTP, para poder instalarlo antes de confiar en él.
+	handle /certificado.crt {
+		root * /data/caddy/pki/authorities/local
+		rewrite * /root.crt
+		header Content-Type application/x-x509-ca-cert
+		header Content-Disposition "attachment; filename=\"bitacora-ca.crt\""
+		file_server
+	}
+	handle {
+		redir https://{$SERVER_IP}{uri}
+	}
+}
