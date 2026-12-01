@@ -7,6 +7,21 @@
 	# Los navegadores no mandan el nombre del sitio cuando se entra por IP:
 	# sin esto Caddy no sabría qué certificado presentar.
 	default_sni {$SERVER_IP}
+
+	# Si alguien escribe http:// en el puerto de HTTPS (p. ej. http://IP:8443),
+	# se le redirige a https:// en lugar de responderle un error.
+	servers :443 {
+		listener_wrappers {
+			http_redirect
+			tls
+		}
+	}
+	servers :8444 {
+		listener_wrappers {
+			http_redirect
+			tls
+		}
+	}
 }
 
 https://{$SERVER_IP} {
@@ -16,6 +31,14 @@ https://{$SERVER_IP} {
 		# Canal en vivo (SSE): sin esperar a llenar un búfer.
 		flush_interval -1
 	}
+}
+
+# Panel de Evolution (WhatsApp) para la red local, con el mismo certificado.
+# Entra con la llave EVOLUTION_API_KEY del .env.
+https://{$SERVER_IP}:8444 {
+	tls internal
+	encode zstd gzip
+	reverse_proxy evolution:8080
 }
 
 http://{$SERVER_IP} {

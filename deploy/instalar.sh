@@ -198,9 +198,10 @@ else
     elegir HTTP_PORT "$HTTP_ARG" 80 8081 8082 8083 8090
     elegir HTTPS_PORT "$HTTPS_ARG" 443 8443 8444 8445 9443
 fi
+elegir MANAGER_PORT "" 8444 8445 9444 9445 9446
 elegir EVOLUTION_PORT "" 8080 18080 18081 18082 28080
 ok "Para los usuarios: $HTTP_PORT (HTTP, sólo para bajar el certificado) y $HTTPS_PORT (HTTPS)"
-ok "Evolution Manager, sólo desde el servidor: $EVOLUTION_PORT"
+ok "Panel de Evolution (WhatsApp) en la red: $MANAGER_PORT (HTTPS); sólo desde el servidor: $EVOLUTION_PORT"
 SUFIJO=""
 [ "$HTTPS_PORT" = 443 ] || SUFIJO=":$HTTPS_PORT"
 SUFIJO_HTTP=""
@@ -210,7 +211,8 @@ if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
     ufw allow OpenSSH >/dev/null
     ufw allow "$HTTP_PORT/tcp" >/dev/null
     ufw allow "$HTTPS_PORT/tcp" >/dev/null
-    ok "Firewall (ufw): abiertos 22, $HTTP_PORT y $HTTPS_PORT"
+    ufw allow "$MANAGER_PORT/tcp" >/dev/null
+    ok "Firewall (ufw): abiertos 22, $HTTP_PORT, $HTTPS_PORT y $MANAGER_PORT"
 fi
 
 # ---------------------------------------------------------------- Servicios
@@ -254,6 +256,17 @@ else
     ok "Ya hay $USUARIOS usuario(s); no se crea otro"
 fi
 
+# ---------------------------------------------------------------- Catálogos
+paso "Catálogos"
+CATEGORIAS="$(docker compose exec -T app node -e "const {DatabaseSync}=require('node:sqlite');const d=new DatabaseSync('/data/bitacora.db',{readOnly:true});console.log(d.prepare('SELECT count(*) n FROM categories').get().n)" 2>/dev/null | tr -d '\r' || echo "?")"
+if [ "$CATEGORIAS" = "0" ]; then
+    # Base nueva: categorías, acciones y departamentos de Lavandería, y los clientes de data/clientes.json si está.
+    docker compose exec -T app node dist/scripts/seedCatalogs.js | sed 's/^/    /'
+    [ -f data/clientes.json ] || aviso "Sin data/clientes.json: los clientes se agregan en Configuración, o copia el archivo y corre: docker compose exec app node dist/scripts/seedCatalogs.js"
+else
+    ok "Ya hay catálogos; no se tocan. Para completar: docker compose exec app node dist/scripts/seedCatalogs.js"
+fi
+
 # ---------------------------------------------------------------- Respaldo diario
 paso "Respaldo diario"
 cat > /etc/cron.d/bitacora <<EOF
@@ -271,6 +284,7 @@ $(printf '\033[1;32m')Listo.$(printf '\033[0m')
   App:              https://$SERVER_IP$SUFIJO
   Certificado:      http://$SERVER_IP$SUFIJO_HTTP/certificado.crt   (instalarlo una vez en cada dispositivo)
   Huella SHA-256:   $HUELLA
+  Panel WhatsApp:   https://$SERVER_IP:$MANAGER_PORT/manager   (llave: EVOLUTION_API_KEY en .env)
 EOF
 if [ -n "${CLAVE:-}" ]; then
     cat <<EOF
@@ -295,7 +309,7 @@ if [ -n "$WSL" ]; then
     powershell -ExecutionPolicy Bypass -File $PS_RUTA $PS_ARGS
         revisa cómo está el reenvío de puertos, sin cambiar nada
     powershell -ExecutionPolicy Bypass -File $PS_RUTA $PS_ARGS -Aplicar
-        reenvía $HTTP_PORT y $HTTPS_PORT a WSL y los abre en el firewall (no toca los de otras apps)
+        reenvía $HTTP_PORT, $HTTPS_PORT y $MANAGER_PORT a WSL y los abre en el firewall (no toca los de otras apps)
 FIN
 fi
 cat <<EOF

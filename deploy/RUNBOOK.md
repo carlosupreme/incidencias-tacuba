@@ -94,7 +94,19 @@ La autoridad dura 10 años y Caddy renueva solo el certificado del sitio. Reinst
 3. **Buscar grupos**, asigna cada grupo a su área y actívalo. El número debe estar dentro de cada grupo.
 4. Crea a las supervisoras en **Configuración > Personas**.
 
-## 4. Cargar la bitácora de Excel (opcional)
+## 4. Catálogos de arranque
+
+En una base nueva, el instalador carga solo los catálogos de Lavandería con los que se armó la bitácora: 6 categorías, 8 acciones y 7 departamentos. La bandeja, las incidencias, las tareas y los usuarios quedan vacíos.
+
+Los **clientes** no vienen en el código, porque el repositorio es público. Se leen de `data/clientes.json`, una lista de nombres (`["Hotel Uno", "Hotel Dos"]`) que no se sube a git. Para cargarlos, copia ese archivo a la carpeta `data/` del proyecto en el servidor y corre:
+
+```bash
+docker compose exec app node dist/scripts/seedCatalogs.js
+```
+
+Se puede correr las veces que haga falta: solo agrega lo que falta y nunca borra ni cambia nada. Todo se puede editar después en **Configuración, Catálogos**.
+
+## 4b. Cargar la bitácora de Excel (opcional)
 
 ```bash
 scp "Bitacora.xlsx" usuario@IP-DEL-SERVIDOR:/tmp/bitacora.xlsx
@@ -123,13 +135,11 @@ Todos los comandos se corren en el servidor, dentro de `/opt/bitacora`. Después
 
 Los servicios arrancan solos al reiniciar el servidor.
 
-**Evolution Manager** (panel de WhatsApp) sólo escucha dentro del servidor. Para abrirlo desde tu computadora, con un túnel SSH:
+**Panel de Evolution (WhatsApp)**: se abre desde la red en `https://IP-DEL-SERVIDOR:8444/manager`, por HTTPS y con el mismo certificado que la app. El puerto lo elige el instalador (`MANAGER_PORT` en `.env`). Al entrar pide dos datos:
+- **Server URL:** esa misma dirección, sin `/manager`.
+- **API Key:** el valor de `EVOLUTION_API_KEY` en `.env` (`grep EVOLUTION_API_KEY .env`).
 
-```bash
-grep EVOLUTION_PORT /opt/bitacora/.env          # en el servidor: el puerto que eligió el instalador (8080 si estaba libre)
-ssh -L 8080:127.0.0.1:PUERTO usuario@IP-DEL-SERVIDOR
-# y en tu navegador: http://localhost:8080/manager  (la llave es EVOLUTION_API_KEY de .env)
-```
+Esa llave controla el WhatsApp del sistema: dásela solo a quien administre la conexión. Dentro del propio servidor también responde en `http://127.0.0.1:EVOLUTION_PORT`.
 
 ## 6. Respaldos, restauración y cambios
 
@@ -154,7 +164,7 @@ Pide escribir `RESTAURAR` y guarda lo que había en `data/antes-de-restaurar-*`.
 Si el servidor es Windows y la Bitácora corre en Ubuntu dentro de WSL2, los usuarios entran por la IP de Windows. Además, el 80 y el 443 suelen ser de otra app (por ejemplo, el nginx con Laravel). El instalador lo detecta solo:
 
 - Usa la IP de Windows para el certificado. Si no la puede averiguar, la pregunta o se pasa con `--ip`.
-- En WSL usa los puertos **8081** (HTTP, para bajar el certificado) y **8443** (HTTPS, la app). Si están ocupados, toma los siguientes libres. Evolution usa el 8080, o el 18080 si el 8080 está ocupado.
+- En WSL usa los puertos **8081** (HTTP, para bajar el certificado), **8443** (HTTPS, la app) y **8444** (HTTPS, panel de Evolution). Si están ocupados, toma los siguientes libres. Evolution usa el 8080, o el 18080 si el 8080 está ocupado.
 - Guarda los puertos en `.env`. Si una corrida falló, se vuelve a correr el mismo comando y retoma. Para elegirlos a mano: `--puerto-http N --puerto-https N`.
 - Deja una copia de `deploy/windows/bitacora-red.ps1` en `C:\ProgramData\Bitacora`.
 

@@ -14,6 +14,7 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "create:admin": "node --env-file-if-exists=../.env src/scripts/createAdmin.ts",
     "import:excel": "node --env-file-if-exists=../.env src/scripts/importExcel.ts",
+    "seed:catalogs": "node --env-file-if-exists=../.env src/scripts/seedCatalogs.ts",
     "demo:seed": "DATA_DIR=../data-demo DEMO_MODE=true node src/scripts/seedDemo.ts",
     "demo": "DATA_DIR=../data-demo DEMO_MODE=true WEB_DIR=../frontend/dist node --env-file-if-exists=../.env src/index.ts",
     "demo:area": "DATA_DIR=../data-demo DEMO_MODE=true node src/scripts/addDemoArea.ts"

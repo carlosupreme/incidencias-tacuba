@@ -159,16 +159,52 @@ Bien "IP de WSL: $wslIp"
 if ($mirrored) { Bien "WSL en modo mirrored: comparte la IP de Windows, no hace falta reenviar puertos." }
 else { Nota "WSL en modo NAT: Windows debe reenviar los puertos a $wslIp, y esa IP cambia al reiniciar." }
 
-$envTexto = Wsl -u root -e cat "$Carpeta/.env"
-$cfg = @{}
-foreach ($linea in ($envTexto -split "`n")) { if ($linea -match '^\s*([A-Z_]+)=(.*)$') { $cfg[$Matches[1]] = $Matches[2].Trim() } }
+function LeerConfiguracion([string]$ruta) {
+    $datos = @{}
+    foreach ($linea in ((Wsl -u root -e cat "$ruta/.env") -split "`n")) { if ($linea -match '^\s*([A-Z_]+)=(.*)$') { $datos[$Matches[1]] = $Matches[2].Trim() } }
+    return $datos
+}
+
+# Dónde quedó instalada dentro de WSL: la indicada, la de los contenedores que ya corren, o la que se encuentre.
+function BuscarCarpeta {
+    $id = ((Wsl -u root -e docker ps -q --filter "label=com.docker.compose.service=caddy") -split "`n")[0]
+    if ($id) {
+        try {
+            $etiquetas = (Wsl -u root -e docker inspect --format "{{json .Config.Labels}}" $id) | ConvertFrom-Json
+            $ruta = $etiquetas.'com.docker.compose.project.working_dir'
+            if ($ruta) { return $ruta }
+        } catch { }
+    }
+    $encontrados = Wsl -u root -e find /opt /home /root /srv -maxdepth 4 -path "*/deploy/instalar.sh"
+    foreach ($archivo in ($encontrados -split "`n")) {
+        if ($archivo -match '^(/.+)/deploy/instalar\.sh$' -and (LeerConfiguracion $Matches[1]).ContainsKey("SERVER_IP")) { return $Matches[1] }
+    }
+    return ""
+}
+
+$cfg = LeerConfiguracion $Carpeta
+if (-not $cfg.ContainsKey("SERVER_IP")) {
+    $otra = BuscarCarpeta
+    if ($otra -and $otra -ne $Carpeta) {
+        Bien "La Bitácora está en $otra dentro de WSL (no en $Carpeta)."
+        $Carpeta = $otra
+        $cfg = LeerConfiguracion $Carpeta
+    }
+}
+if ($cfg.ContainsKey("SERVER_IP")) {
+    $nombreDistro = $Distro; if (-not $nombreDistro) { $nombreDistro = Wsl -e printenv WSL_DISTRO_NAME }
+    Bien "Instalación en WSL: $Carpeta"
+    Nota "Desde Windows (Explorador o PowerShell): \\wsl.localhost\$nombreDistro$($Carpeta -replace '/', '\')"
+}
 if (-not $cfg.ContainsKey("SERVER_IP")) {
     Mal "No encontré la configuración de la Bitácora en WSL ($Carpeta/.env). Corre primero deploy/instalar.sh, o indica -Carpeta."
     Terminar 1
 }
 $puertoHttp = 80; if ($cfg["HTTP_PORT"]) { $puertoHttp = [int]$cfg["HTTP_PORT"] }
 $puertoHttps = 443; if ($cfg["HTTPS_PORT"]) { $puertoHttps = [int]$cfg["HTTPS_PORT"] }
+$puertoPanel = 0; if ($cfg["MANAGER_PORT"]) { $puertoPanel = [int]$cfg["MANAGER_PORT"] }
 $nuestros = @($puertoHttp, $puertoHttps)
+if ($puertoPanel) { $nuestros += $puertoPanel }
 
 if ($cfg["SERVER_IP"] -ne $winIp) {
     Ojo "La Bitácora tiene guardada la IP $($cfg["SERVER_IP"]), pero Windows tiene $winIp."
@@ -248,7 +284,9 @@ foreach ($regla in $reglas) {
 Titulo "Puertos de la Bitácora"
 $problemas = 0
 foreach ($puerto in $nuestros) {
-    $tipo = "HTTP, para bajar el certificado"; if ($puerto -eq $puertoHttps) { $tipo = "HTTPS, la app" }
+    $tipo = "HTTP, para bajar el certificado"
+    if ($puerto -eq $puertoHttps) { $tipo = "HTTPS, la app" }
+    if ($puerto -eq $puertoPanel) { $tipo = "HTTPS, panel de Evolution" }
     Write-Host "  Puerto $puerto ($tipo)"
     if (Responde $wslIp $puerto) { Bien "Responde dentro de WSL" } else { Mal "No responde dentro de WSL ($wslIp). Revisa en Ubuntu: cd $Carpeta && docker compose ps"; $problemas++ }
     if (-not $mirrored) {
@@ -277,6 +315,7 @@ if ($problemas -eq 0) {
     Write-Host "Listo. Desde cualquier equipo de la red:" -ForegroundColor Green
     Write-Host "  App:          https://$winIp$sufijo"
     Write-Host "  Certificado:  http://$winIp$sufijoHttp/certificado.crt"
+    if ($puertoPanel) { Write-Host "  Panel de WhatsApp (Evolution): https://${winIp}:$puertoPanel/manager" }
 } else {
     Write-Host "Hay $problemas cosa(s) por resolver (arriba, en rojo)." -ForegroundColor Yellow
 }
