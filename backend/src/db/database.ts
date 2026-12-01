@@ -46,7 +46,9 @@ export class Db {
             for (let v = current; v < MIGRATIONS.length; v++) {
                 this.raw.exec("BEGIN");
                 try {
-                    this.raw.exec(MIGRATIONS[v]!);
+                    const step = MIGRATIONS[v]!;
+                    if (typeof step === "string") this.raw.exec(step);
+                    else step(this.raw);
                     const broken = this.raw.prepare("PRAGMA foreign_key_check").all();
                     if (broken.length > 0) throw new Error(`La migración ${v + 1} dejó ${broken.length} referencias rotas`);
                     this.raw.exec(`PRAGMA user_version = ${v + 1}`);

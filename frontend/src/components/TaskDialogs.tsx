@@ -4,16 +4,17 @@ import { fmtDay, localDate } from "../format.ts";
 import { useAction, useCatalogs, useSettings } from "../hooks.ts";
 import type { Task, TaskField } from "../types.ts";
 import { TaskDraftFields, newTaskDraft, readTaskDrafts, type TaskDraft } from "./IncidentForm.tsx";
+import { SubjectPicker } from "./SubjectPicker.tsx";
 import { Field, Icon, Modal, dismiss, toast } from "./ui.tsx";
 
 const REFRESH = [["tasks"], ["incidents"], ["requests"]];
 
 /** Lo único que captura la supervisora: a quién atendió y cuándo. */
 export function CompleteTaskModal({ task, onClose }: { task: Task; onClose: () => void }) {
-    const [subjects, setSubjects] = useState(task.subjects);
+    const [subjects, setSubjects] = useState<string[]>(task.subjectNames);
     const [doneDate, setDoneDate] = useState(task.doneDate ?? localDate());
     const [notes, setNotes] = useState(task.notes);
-    const complete = useAction(() => api.post(`/tasks/${task.id}/complete`, { subjects, doneDate, notes }), REFRESH, () => {
+    const complete = useAction(() => api.post(`/tasks/${task.id}/complete`, { subjectNames: subjects, doneDate, notes }), [...REFRESH, ["catalogs", "subjects"]], () => {
         toast("Seguimiento registrado");
         dismiss(onClose);
     });
@@ -28,18 +29,29 @@ export function CompleteTaskModal({ task, onClose }: { task: Task; onClose: () =
                 </>
             }
         >
-            <form id="seguimiento" className="pila" onSubmit={(event) => { event.preventDefault(); complete.mutate(undefined); }}>
+            <form
+                id="seguimiento"
+                className="pila"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    if (subjects.length === 0) return toast("Escribe a quién capacitaste, retroalimentaste o diste seguimiento", true);
+                    complete.mutate(undefined);
+                }}
+            >
                 <div className="aviso">
                     <strong>{task.actionType.name}</strong>
                     <div className="pre">{task.topic}</div>
                 </div>
-                <Field label="¿A quién capacitaste, retroalimentaste o diste seguimiento?">
-                    <textarea className="entrada" rows={2} value={subjects} onChange={(event) => setSubjects(event.target.value)} placeholder="Ej. Equipo de empaque, especialmente Yanet" required autoFocus />
-                </Field>
+                <SubjectPicker
+                    label="¿A quién capacitaste, retroalimentaste o diste seguimiento?"
+                    hint="Un nombre por persona; presiona Enter o coma para agregar otra. Si fue a todo un equipo, escribe el equipo."
+                    value={subjects}
+                    onChange={setSubjects}
+                />
                 <Field label="Fecha en que se realizó">
                     <input className="entrada" type="date" value={doneDate} max={localDate()} onChange={(event) => setDoneDate(event.target.value)} required />
                 </Field>
-                <Field label="Notas" hint="Opcional.">
+                <Field label="Notas" hint="Opcional. Qué se le dijo o qué se acordó.">
                     <textarea className="entrada" rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} />
                 </Field>
             </form>

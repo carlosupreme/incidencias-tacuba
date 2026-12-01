@@ -395,6 +395,13 @@ export function serializeTasks(rows: TaskRow[], viewerId?: number) {
     const today = localDate();
     const clients = linksFor([...new Set(rows.map((row) => row.incident_id))], "clients");
     const ids = rows.map((row) => row.id);
+    const subjectNames = new Map<number, string[]>();
+    if (ids.length) {
+        for (const link of db.all<{ task_id: number; name: string }>(
+            `SELECT ts.task_id, s.name FROM task_subjects ts JOIN action_subjects s ON s.id = ts.subject_id WHERE ts.task_id IN (${placeholders(ids)}) ORDER BY s.name`,
+            ...ids,
+        )) subjectNames.set(link.task_id, [...(subjectNames.get(link.task_id) ?? []), link.name]);
+    }
     const requests = ids.length
         ? db.all<RequestSummary>(
             `SELECT task_id, id, kind, field, reason, status, requested_by, resolution_note, resolved_at, created_at
@@ -426,6 +433,7 @@ export function serializeTasks(rows: TaskRow[], viewerId?: number) {
             status: row.status,
             overdue: row.status === "pendiente" && row.due_date !== null && row.due_date < today,
             subjects: row.subjects,
+            subjectNames: subjectNames.get(row.id) ?? [],
             doneDate: row.done_date,
             notes: row.notes,
             completedAt: row.completed_at,

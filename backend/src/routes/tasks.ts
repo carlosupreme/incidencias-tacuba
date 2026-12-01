@@ -1,3 +1,4 @@
+import { setTaskSubjects } from "../subjects.ts";
 import { Router } from "express";
 import { z } from "zod";
 import { db } from "../db/database.ts";
@@ -72,7 +73,10 @@ tasksRouter.post("/:id/complete", (req, res) => {
     const user = scope.user;
     const input = z
         .object({
-            subjects: z.string().trim().min(1, "Escribe a quién capacitaste, retroalimentaste o diste seguimiento").max(1000),
+            subjectNames: z
+                .array(z.string().trim().min(1).max(60))
+                .max(20, "Son demasiados nombres; si fue todo un equipo, escribe el equipo")
+                .refine((names) => names.length > 0, "Escribe a quién capacitaste, retroalimentaste o diste seguimiento"),
             doneDate: dateString,
             notes: z.string().trim().max(2000).default(""),
         })
@@ -85,12 +89,13 @@ tasksRouter.post("/:id/complete", (req, res) => {
         if (current.incident_status === "cancelada") throw badRequest("La incidencia fue cancelada");
         if (current.status === "en_revision") throw new HttpError(409, IN_REVIEW);
         if (current.status === "realizada" && !scope.isAdmin) throw new HttpError(409, "Esta tarea ya estaba registrada como realizada");
+        const subjects = setTaskSubjects(current.id, current.area_id, input.subjectNames).join(", ");
         db.run(
             "UPDATE tasks SET status = 'realizada', subjects = ?, done_date = ?, notes = ?, completed_by = ?, completed_at = ? WHERE id = ?",
-            input.subjects, input.doneDate, input.notes, user.id, nowIso(), current.id,
+            subjects, input.doneDate, input.notes, user.id, nowIso(), current.id,
         );
         recomputeStatus(current.incident_id);
-        logEvent(current.incident_id, user.id, `Registró el seguimiento de una tarea (${input.subjects.slice(0, 80)})`);
+        logEvent(current.incident_id, user.id, `Registró el seguimiento de una tarea (${subjects.slice(0, 80)})`);
         return current;
     });
 

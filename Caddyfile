@@ -28,6 +28,6 @@ http://{$SERVER_IP} {
 		file_server
 	}
 	handle {
-		redir https://{$SERVER_IP}{uri}
+		redir https://{$SERVER_IP}:{$HTTPS_PORT}{uri}
 	}
 }

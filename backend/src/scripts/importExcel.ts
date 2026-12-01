@@ -6,6 +6,7 @@
  * traer lo capturado en Excel hasta el día del arranque y que la siguiente
  * incidencia tome el consecutivo.
  */
+import { linkSubjectsFromText } from "../subjects.ts";
 import crypto from "node:crypto";
 import path from "node:path";
 import ExcelJS from "exceljs";
@@ -330,7 +331,10 @@ const summary = db.tx(() => {
         // En el Excel, tener fecha en la última columna es lo que significaba "atendida".
         const doneRaw = cellValue(row.getCell(10));
         const subjects = cellText(row.getCell(9));
-        if (subjects) db.run("UPDATE tasks SET subjects = ? WHERE id = ?", subjects, taskId);
+        if (subjects) {
+            db.run("UPDATE tasks SET subjects = ? WHERE id = ?", subjects, taskId);
+            linkSubjectsFromText(taskId, areaId, subjects);
+        }
         if (doneRaw !== null && doneRaw !== undefined && String(doneRaw).trim() !== "") {
             const doneDate = parseDate(doneRaw) ?? parseLooseDate(String(doneRaw));
             const note = doneDate ? "" : `En el Excel la fecha decía: "${String(doneRaw).trim()}"`;

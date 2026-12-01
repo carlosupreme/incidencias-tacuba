@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
     ArrowDown, ArrowUp, BadgeCheck, Building2, ChevronRight, CircleCheck, ClipboardList, MapPin, MessageCircle, Minus, Tag, TrendingDown, TrendingUp,
-    TriangleAlert, UserRound, Layers, type LucideIcon,
+    TriangleAlert, UserRound, Users, Layers, type LucideIcon,
 } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router";
@@ -9,8 +9,8 @@ import { api, query } from "../api.ts";
 import { niceScale, useWidth } from "../components/chartKit.ts";
 import { Loading, Segmented } from "../components/ui.tsx";
 import { addDays, daysInRange, fmtDay, fmtDayMonth, localDate, monthEnd, monthName, monthStart, plural } from "../format.ts";
-import { useArea } from "../hooks.ts";
-import type { Compared, Count, Stats } from "../types.ts";
+import { useArea, useUser } from "../hooks.ts";
+import type { Compared, Count, Stats, SubjectCount } from "../types.ts";
 
 // ---------- Periodos ----------
 
@@ -293,6 +293,38 @@ function CompareBars({ rows, before, empty }: { rows: Compared[]; before: string
     );
 }
 
+/** Quién recibió seguimiento más seguido, y de qué fue. */
+function SubjectBars({ rows, before }: { rows: SubjectCount[]; before: string }) {
+    const present = rows.filter((row) => row.total > 0);
+    const [shown, toggle] = useShortList(present);
+    const max = Math.max(1, ...present.flatMap((row) => [row.total, row.previous]));
+    if (present.length === 0) return <p className="suave">Nadie registrado en este periodo. Aparecen al registrar el seguimiento de una tarea.</p>;
+    return (
+        <>
+            <div className="leyenda"><span><i className="clave barra" />Ahora</span><span><i className="clave marca" />{before}</span></div>
+            <ul className="comparadas">
+                {shown.map((row) => {
+                    const delta = countDelta(row.total, row.previous);
+                    const actions = row.actions.map((action) => `${action.name} ${action.total}`).join(" · ");
+                    return (
+                        <li key={row.name} title={`${row.name}: ${row.total} ${row.total === 1 ? "vez" : "veces"} (${actions}); antes ${row.previous}`}>
+                            <span className="nombre">{row.name}{row.group && <span className="sello gris equipo">Equipo</span>}</span>
+                            <strong>{row.total}</strong>
+                            <Delta diff={delta.diff} good="down" text={delta.diff === 0 ? "igual" : row.previous === 0 ? "nuevo" : `${delta.diff > 0 ? "+" : "−"}${Math.abs(delta.diff)}`} />
+                            <span className="riel">
+                                <i style={{ width: `${(row.total / max) * 100}%` }} />
+                                {row.previous > 0 && <b style={{ left: `${(row.previous / max) * 100}%` }} />}
+                            </span>
+                            <span className="acciones-persona chico suave">{actions}</span>
+                        </li>
+                    );
+                })}
+            </ul>
+            {toggle}
+        </>
+    );
+}
+
 function PlainBars({ rows, empty }: { rows: Count[]; empty: string }) {
     const [shown, toggle] = useShortList(rows);
     const max = Math.max(1, ...rows.map((row) => row.total));
@@ -356,9 +388,20 @@ function leader(rows: (Count | Compared)[], empty: string): ReactNode {
 
 interface Insight { tone: "bien" | "mal" | "ojo"; icon: LucideIcon; text: ReactNode }
 
-function buildInsights(data: Stats): Insight[] {
+function buildInsights(data: Stats, supervisor: boolean): Insight[] {
     const list: Insight[] = [];
     const { current, previous } = data;
+
+    // Se destaca a una persona; un equipo entero no dice a quién hay que acompañar.
+    const person = data.bySubject.find((row) => !row.group);
+    if (person && person.total >= 2) {
+        const main = person.actions[0]!;
+        list.push({
+            tone: person.total > person.previous ? "mal" : "ojo",
+            icon: Users,
+            text: <>A quien más seguimiento se dio fue a <strong>{person.name}</strong>: {person.total} veces{person.actions.length > 1 ? `, sobre todo ${main.name.toLowerCase()} (${main.total})` : ` de ${main.name.toLowerCase()}`}{person.previous > 0 ? `; antes ${person.previous}` : ""}.</>,
+        });
+    }
 
     const movers = [...data.byClient].sort((a, b) => b.total - b.previous - (a.total - a.previous));
     const riser = movers[0];
@@ -390,13 +433,15 @@ function buildInsights(data: Stats): Insight[] {
 
     const overdue = data.overdueNow.reduce((sum, row) => sum + row.total, 0);
     if (current.tasks.inReview > 0) {
-        list.push({ tone: "ojo", icon: TriangleAlert, text: <><Link to="/apelaciones"><strong>{plural(current.tasks.inReview, "tarea", "tareas")}</strong></Link> en apelación o corrección, con el plazo en pausa.</> });
+        list.push({ tone: "ojo", icon: TriangleAlert, text: <><Link to={supervisor ? "/tareas" : "/apelaciones"}><strong>{plural(current.tasks.inReview, "tarea", "tareas")}</strong></Link> en apelación o corrección, con el plazo en pausa.</> });
     }
     if (overdue > 0) {
         list.push({
             tone: "mal",
             icon: TriangleAlert,
-            text: <>Hoy hay <Link to="/tareas?estado=atrasada"><strong>{plural(overdue, "tarea atrasada", "tareas atrasadas")}</strong></Link>: {data.overdueNow.map((row) => `${row.name} ${row.total}`).join(", ")}.</>,
+            text: supervisor
+                ? <>Hoy tienes <Link to="/tareas?estado=atrasada"><strong>{plural(overdue, "tarea atrasada", "tareas atrasadas")}</strong></Link>.</>
+                : <>Hoy hay <Link to="/tareas?estado=atrasada"><strong>{plural(overdue, "tarea atrasada", "tareas atrasadas")}</strong></Link>: {data.overdueNow.map((row) => `${row.name} ${row.total}`).join(", ")}.</>,
         });
     }
     if (current.incidents.withoutTasks > 0) {
@@ -420,6 +465,7 @@ function Tile({ label, value, note, children }: { label: string; value: ReactNod
 
 export function StatsPage() {
     const { current: area, isAll } = useArea();
+    const supervisor = useUser().role !== "admin";
     const today = localDate();
     const [preset, setPreset] = useState<Preset>("mes");
     const [custom, setCustom] = useState({ from: addDays(today, -29), to: today });
@@ -441,7 +487,7 @@ export function StatsPage() {
     const days = current.tasks.avgDays;
     const daysBefore = previous.tasks.avgDays;
     const overdue = data.overdueNow.reduce((sum, row) => sum + row.total, 0);
-    const insights = buildInsights(data);
+    const insights = buildInsights(data, supervisor);
 
     const points = (now: number | null, before: number | null, good: "up" | "down") =>
         now !== null && before !== null ? <Delta diff={now - before} good={good} text={now === before ? "igual" : `${Math.abs(now - before)} ${Math.abs(now - before) === 1 ? "punto" : "puntos"}`} /> : null;
@@ -456,7 +502,7 @@ export function StatsPage() {
             <div className="titulo">
                 <div>
                     <h1>Indicadores</h1>
-                    <p className="suave">{isAll ? "Todas las áreas" : area?.name}. Del {fmtDay(data.from)} al {fmtDay(data.to)}, comparado con {fmtDayMonth(data.previousFrom)} a {fmtDay(data.previousTo)}</p>
+                    <p className="suave">{isAll ? "Todas las áreas" : area?.name}{supervisor ? ", sólo tus tareas y sus incidencias" : ""}. Del {fmtDay(data.from)} al {fmtDay(data.to)}, comparado con {fmtDayMonth(data.previousFrom)} a {fmtDay(data.previousTo)}</p>
                 </div>
             </div>
 
@@ -525,13 +571,13 @@ export function StatsPage() {
                     <Tile label="Días para atender" value={days ?? "–"} note={`Promedio desde el reporte; antes ${daysBefore ?? "sin datos"}`}>
                         {days !== null && daysBefore !== null && <Delta diff={Math.round((days - daysBefore) * 10)} good="down" text={days === daysBefore ? "igual" : `${Math.abs(Math.round((days - daysBefore) * 10) / 10)} días`} />}
                     </Tile>
-                    <Tile label="Tareas atrasadas hoy" value={overdue} note="De todas las incidencias, no sólo las del periodo" />
+                    <Tile label={supervisor ? "Tus tareas atrasadas hoy" : "Tareas atrasadas hoy"} value={overdue} note="De todas las incidencias, no sólo las del periodo" />
                 </div>
 
                 <TrendChart data={data} period={period} />
 
                 <section className="panel">
-                    <h2>Seguimiento por responsable</h2>
+                    <h2>{supervisor ? "Tu avance" : "Seguimiento por responsable"}</h2>
                     {data.byAssignee.length === 0 ? <p className="suave">No hay tareas asignadas en este periodo.</p> : (
                         <>
                             <div className="leyenda">
@@ -557,6 +603,15 @@ export function StatsPage() {
                             </ul>
                         </>
                     )}
+                </section>
+
+                <section className="panel">
+                    <h2>A quién se le dio más seguimiento</h2>
+                    <p className="chico suave" style={{ marginBottom: "0.75rem" }}>
+                        Personas capacitadas o retroalimentadas en tareas realizadas del periodo, por la fecha en que se atendieron.
+                        {supervisor ? " Sólo las que atendiste tú." : ""}
+                    </p>
+                    <SubjectBars rows={data.bySubject} before={period.before} />
                 </section>
 
                 <section>

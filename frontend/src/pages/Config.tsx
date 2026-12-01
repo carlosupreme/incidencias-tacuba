@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useSubjects } from "../components/SubjectPicker.tsx";
 import { useEffect, useState } from "react";
 import { NavLink, useNavigate, useParams } from "react-router";
 import { api } from "../api.ts";
@@ -6,7 +7,7 @@ import { ChooseArea } from "../components/AreaGate.tsx";
 import { Confirm, Empty, Field, Icon, Loading, Modal, dismiss, toast } from "../components/ui.tsx";
 import { fmtWhen, plural } from "../format.ts";
 import { useAction, useArea, useCatalogs, useSettings, useUser } from "../hooks.ts";
-import type { AppSettings, Catalogs, ManagedArea, ManagedGroup, ManagedUser, Named, Role, WhatsAppStatus } from "../types.ts";
+import type { AppSettings, Catalogs, ManagedArea, ManagedGroup, ManagedUser, Named, Role, WhatsAppStatus, Subject } from "../types.ts";
 
 // ---------- Personas ----------
 
@@ -260,6 +261,53 @@ function CatalogList({ config, catalogs }: { config: (typeof KINDS)[number]; cat
     );
 }
 
+/**
+ * Personas atendidas: se crean solas al registrar el seguimiento de una tarea.
+ * Aquí se corrige cómo se escriben, se unen duplicados y se ocultan las que no
+ * son personas, para que el conteo de quién recibe más seguimiento sea fiel.
+ */
+function SubjectList() {
+    const { data: items } = useSubjects(true);
+    const [renaming, setRenaming] = useState<Subject | null>(null);
+    const [merging, setMerging] = useState<Subject | null>(null);
+    const refresh = [["catalogs"], ["incidents"], ["tasks"]];
+    const patch = useAction(({ id, ...body }: { id: number; name?: string; active?: boolean }) => api.patch(`/subjects/${id}`, body), refresh, () => dismiss(() => setRenaming(null)));
+    if (!items) return <Loading />;
+    return (
+        <div className="pila">
+            <p className="suave">
+                De esta área. Se agregan solas cuando supervisión registra a quién atendió. Si alguien aparece escrito de dos formas, únelas;
+                si algo no es una persona (por ejemplo, “Cliente”), ocúltalo y deja de sugerirse y de contarse en indicadores.
+            </p>
+            {items.length === 0 ? <div className="panel"><Empty title="Aún no hay personas atendidas">Aparecen al registrar el seguimiento de una tarea.</Empty></div> : (
+                <ul className="lista panel plano">
+                    {items.map((item) => (
+                        <li key={item.id} className="fila entre">
+                            <span className="crece">
+                                {item.name} {!item.active && <span className="sello gris">Oculta</span>}
+                                <span className="chico suave"> · {item.uses === 1 ? "1 vez" : `${item.uses} veces`}</span>
+                            </span>
+                            <span className="fila">
+                                <button className="boton chico" type="button" onClick={() => setRenaming(item)}>Renombrar</button>
+                                <button className="boton chico" type="button" onClick={() => setMerging(item)}>Unir</button>
+                                <button className="boton chico" type="button" onClick={() => patch.mutate({ id: item.id, active: !item.active })}>{item.active ? "Ocultar" : "Mostrar"}</button>
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+            {renaming && (
+                <Modal title="Renombrar" onClose={() => setRenaming(null)} footer={<><button className="boton principal" form="renombrar-persona" disabled={patch.isPending}>Guardar nombre</button></>}>
+                    <form id="renombrar-persona" onSubmit={(event) => { event.preventDefault(); patch.mutate({ id: renaming.id, name: renaming.name }); }}>
+                        <Field label="Nombre"><input className="entrada" value={renaming.name} maxLength={60} onChange={(event) => setRenaming({ ...renaming, name: event.target.value })} autoFocus required /></Field>
+                    </form>
+                </Modal>
+            )}
+            {merging && <MergeModal kind="subjects" url={`/subjects/${merging.id}/merge`} item={merging} options={items} onClose={() => setMerging(null)} />}
+        </div>
+    );
+}
+
 function CatalogsTab() {
     const { isAll } = useArea();
     if (isAll) return <ChooseArea what="sus catálogos" />;
@@ -268,9 +316,10 @@ function CatalogsTab() {
 
 function CatalogsBody() {
     const { data: catalogs } = useCatalogs();
-    const [kind, setKind] = useState<(typeof KINDS)[number]["kind"]>("categories");
+    const [kind, setKind] = useState<(typeof KINDS)[number]["kind"] | "subjects">("categories");
+    const { data: subjects } = useSubjects(true);
     if (!catalogs) return <Loading />;
-    const config = KINDS.find((item) => item.kind === kind)!;
+    const config = KINDS.find((item) => item.kind === kind);
     return (
         <>
             <div className="fila" style={{ marginBottom: "1rem" }}>
@@ -279,8 +328,11 @@ function CatalogsBody() {
                         {item.label} ({catalogs[item.key].length})
                     </button>
                 ))}
+                <button className={`boton chico ${kind === "subjects" ? "principal" : ""}`} type="button" aria-pressed={kind === "subjects"} onClick={() => setKind("subjects")}>
+                    Personas atendidas{subjects ? ` (${subjects.length})` : ""}
+                </button>
             </div>
-            <CatalogList key={kind} config={config} catalogs={catalogs} />
+            {config ? <CatalogList key={kind} config={config} catalogs={catalogs} /> : <SubjectList />}
         </>
     );
 }

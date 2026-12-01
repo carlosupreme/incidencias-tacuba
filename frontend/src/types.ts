@@ -172,6 +172,8 @@ export interface Task {
     status: "pendiente" | "en_revision" | "realizada";
     overdue: boolean;
     subjects: string;
+    /** A quién se atendió, ya como personas del catálogo; vacío en lo capturado como frase. */
+    subjectNames: string[];
     doneDate: string | null;
     notes: string;
     completedAt: string | null;
@@ -274,6 +276,9 @@ export interface Notice { id: number; kind: string; title: string; body: string;
 export interface AppSettings { groupingMinutes: number; taskDueDays: number; duplicateHours: number }
 
 export interface Count { name: string; total: number }
+/** Persona atendida: a quién se capacitó, retroalimentó o dio seguimiento. */
+export interface Subject { id: number; name: string; active: boolean; uses: number; lastUsed: string | null }
+export interface SubjectCount { name: string; group: boolean; total: number; previous: number; actions: Count[] }
 /** Un valor con el del periodo anterior al lado. */
 export interface Compared { name: string; total: number; previous: number }
 export interface PeriodSummary {
@@ -298,6 +303,7 @@ export interface Stats {
     byReporter: Count[];
     byActionType: Count[];
     byAssignee: { name: string; total: number; done: number; pending: number; inReview: number; overdue: number }[];
+    bySubject: SubjectCount[];
     overdueNow: Count[];
 }
 

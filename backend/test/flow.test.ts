@@ -18,6 +18,7 @@ const { openDb } = await import("../src/db/database.ts");
 const { hashPassword } = await import("../src/auth.ts");
 const { handleEvolutionEvent } = await import("../src/routes/whatsapp.ts");
 const { notifyOverdueTasks } = await import("../src/notifications.ts");
+const { backfillSubjects } = await import("../src/subjects.ts");
 const { localDate, addDays, nowIso } = await import("../src/time.ts");
 
 const db = openDb(":memory:");
@@ -235,12 +236,15 @@ test("la supervisora sólo ve lo suyo y registra el seguimiento", async () => {
     assert.equal((await laura("POST", `/incidents/${incidentId}/tasks`, { actionTypeId: ids.retro, topic: "x", assigneeId: ids.laura })).status, 403);
     const sol = client();
     await sol("POST", "/auth/login", { username: "sol", password: "secreto1" });
-    assert.equal((await sol("POST", `/tasks/${taskId}/complete`, { subjects: "x", doneDate: localDate() })).status, 403);
+    assert.equal((await sol("POST", `/tasks/${taskId}/complete`, { subjectNames: ["x"], doneDate: localDate() })).status, 403);
 
-    assert.equal((await laura("POST", `/tasks/${taskId}/complete`, { subjects: "", doneDate: localDate() })).status, 400);
-    assert.equal((await laura("POST", `/tasks/${taskId}/complete`, { subjects: "Yanet", doneDate: addDays(localDate(), 1) })).status, 400);
-    assert.equal((await laura("POST", `/tasks/${taskId}/complete`, { subjects: "Equipo de empaque, especialmente Yanet", doneDate: localDate() })).status, 200);
-    assert.equal((await laura("POST", `/tasks/${taskId}/complete`, { subjects: "Otra vez", doneDate: localDate() })).status, 409);
+    assert.equal((await laura("POST", `/tasks/${taskId}/complete`, { subjectNames: [], doneDate: localDate() })).status, 400);
+    assert.equal((await laura("POST", `/tasks/${taskId}/complete`, { subjectNames: ["Yanet"], doneDate: addDays(localDate(), 1) })).status, 400);
+    assert.equal((await laura("POST", `/tasks/${taskId}/complete`, { subjectNames: ["yanet", "Equipo de empaque", "Yanet "], doneDate: localDate() })).status, 200);
+    assert.equal((await laura("POST", `/tasks/${taskId}/complete`, { subjectNames: ["Otra vez"], doneDate: localDate() })).status, 409);
+    const done = (await laura("GET", "/tasks?status=realizada")).body.find((t: any) => t.id === taskId);
+    assert.deepEqual(done.subjectNames, ["Equipo de empaque", "Yanet"], "sin repetir aunque cambien mayúsculas");
+    assert.equal(done.subjects, "Yanet, Equipo de empaque");
 
     const after = await admin("GET", `/incidents/${incidentId}`);
     assert.equal(after.body.status, "atendida");
@@ -250,6 +254,51 @@ test("la supervisora sólo ve lo suyo y registra el seguimiento", async () => {
     // Reabrir devuelve la incidencia a abierta.
     assert.equal((await admin("POST", `/tasks/${taskId}/reopen`)).status, 200);
     assert.equal((await admin("GET", `/incidents/${incidentId}`)).body.status, "abierta");
+});
+
+test("personas atendidas: se sugieren, se unen y se cuentan en indicadores", async () => {
+    // Lo que escribió Laura ya aparece como sugerencia, también para otra supervisora.
+    const sol = client();
+    await sol("POST", "/auth/login", { username: "sol", password: "secreto1" });
+    const suggested = (await sol("GET", "/subjects")).body.map((s: any) => s.name);
+    assert.deepEqual(suggested.sort(), ["Equipo de empaque", "Yanet"]);
+    assert.equal((await sol("PATCH", `/subjects/1`, { name: "x" })).status, 403, "sólo el admin corrige nombres");
+
+    // Otra tarea, con la misma persona mal escrita.
+    const other = (await admin("POST", `/incidents/${incidentId}/tasks`, { actionTypeId: ids.retro, topic: "Revisar acomodo", assigneeId: ids.laura })).body.id;
+    assert.equal((await laura("POST", `/tasks/${other}/complete`, { subjectNames: ["Yaneth"], doneDate: localDate() })).status, 200);
+    const list = (await admin("GET", "/subjects")).body;
+    const yanet = list.find((s: any) => s.name === "Yanet");
+    const typo = list.find((s: any) => s.name === "Yaneth");
+    assert.equal((await admin("PATCH", `/subjects/${typo.id}`, { name: "yanet" })).status, 409, "no se renombra encima de otra");
+    assert.equal((await admin("POST", `/subjects/${typo.id}/merge`, { intoId: yanet.id })).status, 200);
+
+    // Al unirlas, Yanet suma las dos veces y quien vuelva a escribir "Yaneth" cae en Yanet.
+    const today = localDate();
+    const stats = (await admin("GET", `/stats?from=${addDays(today, -1)}&to=${today}`)).body;
+    assert.deepEqual(stats.bySubject.find((s: any) => s.name === "Yanet"), { name: "Yanet", group: false, total: 1, previous: 0, actions: [{ name: "Retroalimentación", total: 1 }] });
+    assert.equal((await admin("POST", `/tasks/${other}/complete`, { subjectNames: ["YANETH"], doneDate: today })).status, 200);
+    assert.deepEqual((await laura("GET", "/tasks?status=realizada")).body.find((t: any) => t.id === other).subjectNames, ["Yanet"]);
+    assert.equal((await admin("GET", "/subjects")).body.some((s: any) => s.name === "Yaneth"), false);
+
+    // Ocultar a quien no es una persona lo saca de sugerencias e indicadores, no de las tareas.
+    const team = (await admin("GET", "/subjects")).body.find((s: any) => s.name === "Equipo de empaque");
+    assert.equal((await admin("PATCH", `/subjects/${team.id}`, { active: false })).status, 200);
+    assert.equal((await laura("GET", "/subjects")).body.some((s: any) => s.name === "Equipo de empaque"), false);
+    assert.equal((await admin("GET", "/subjects?all=1")).body.some((s: any) => s.name === "Equipo de empaque" && !s.active), true);
+    assert.equal((await admin("GET", `/stats?from=${today}&to=${today}`)).body.bySubject.some((s: any) => s.name === "Equipo de empaque"), false);
+
+    // La supervisora tiene sus propios indicadores.
+    const own = (await laura("GET", `/stats?from=${today}&to=${today}`)).body;
+    assert.equal(own.bySubject[0].name, "Yanet");
+    assert.equal((await sol("GET", `/stats?from=${today}&to=${today}`)).body.bySubject.length, 0, "Sol no atendió a nadie");
+
+    // Lo capturado antes como texto libre se enlaza si se reconocen nombres; una frase se queda como texto.
+    db.run("UPDATE tasks SET subjects = 'Retroalimentación a Edgar y Geovanni' WHERE id = ?", other);
+    db.run("DELETE FROM task_subjects WHERE task_id = ?", other);
+    backfillSubjects(db.raw);
+    assert.deepEqual((await laura("GET", "/tasks?status=realizada")).body.find((t: any) => t.id === other).subjectNames, ["Edgar", "Geovanni"]);
+    assert.equal((await admin("DELETE", `/tasks/${other}`)).status, 200);
 });
 
 test("tareas atrasadas: un solo aviso por día", async () => {

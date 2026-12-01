@@ -50,3 +50,31 @@ test("parecido de textos para detectar duplicados", () => {
     assert.ok(similarity(a, "Manchas en servilletas de becino") < 0.3);
     assert.equal(similarity("ok", "ok"), 0);
 });
+
+test("nombres de personas atendidas en lo capturado a mano", async () => {
+    const { guessSubjectNames, cleanSubjectName } = await import("../src/subjects.ts");
+    assert.deepEqual(guessSubjectNames("Retroalimentación a Edgar y Geovanni"), ["Edgar", "Geovanni"]);
+    assert.deepEqual(guessSubjectNames("edgar y yanet"), ["Edgar", "Yanet"]);
+    assert.deepEqual(guessSubjectNames("ismael y berenice"), ["Ismael", "Berenice"]);
+    assert.deepEqual(guessSubjectNames("Personal de ruta 1"), ["Personal de ruta 1"]);
+    assert.deepEqual(guessSubjectNames("Edgar y yanet. Edgar"), ["Edgar", "Yanet"]);
+    // Frases, clientes y textos largos no se adivinan.
+    assert.deepEqual(guessSubjectNames("se sigue reforzando el predesmanchado"), []);
+    assert.deepEqual(guessSubjectNames("Sra Sol da seguimiento"), []);
+    assert.deepEqual(guessSubjectNames("Cliente"), []);
+    assert.deepEqual(guessSubjectNames("Se retroalimenta al personal tener mas cuidado del manejo de las prendas"), []);
+    assert.equal(cleanSubjectName("  edgar  de la cruz "), "Edgar de la Cruz");
+    assert.equal(cleanSubjectName("Sra. Sol"), "Sra. Sol");
+    assert.equal(cleanSubjectName("JANET"), "Janet");
+    assert.deepEqual(guessSubjectNames("Retroalimentación Edgar"), ["Edgar"]);
+    assert.deepEqual(guessSubjectNames("equipo empaque Edgar y. Yanet"), ["equipo empaque Edgar", "Yanet"]);
+    assert.deepEqual(guessSubjectNames("se retroalimento a Geovanni el acomodo"), []);
+    assert.deepEqual(guessSubjectNames("Sra Sol (nocturno)"), ["Sra Sol"]);
+    assert.deepEqual(guessSubjectNames("A todo el equipo nocturno"), ["Todo el Equipo Nocturno"]);
+    assert.deepEqual(guessSubjectNames("Contactar al Cliente"), []);
+    assert.deepEqual(guessSubjectNames("equipo de empaque  especialmente Yanet"), []);
+    const { isGroupName } = await import("../src/subjects.ts");
+    assert.equal(isGroupName("Personal de ruta"), true);
+    assert.equal(isGroupName("Área de Empaque"), true);
+    assert.equal(isGroupName("Yanet"), false);
+});

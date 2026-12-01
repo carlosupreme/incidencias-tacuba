@@ -1,7 +1,6 @@
 import { z } from "zod";
 import {
-    type AnalyticsFilter, actionTypeCounts, assigneeCounts, comparedCounts, dailyCounts, groupedCounts, isoRange, overdueNow, periodSummary, type Dimension,
-} from "../../analytics.ts";
+    type AnalyticsFilter, actionTypeCounts, assigneeCounts, comparedCounts, dailyCounts, groupedCounts, isoRange, overdueNow, periodSummary, type Dimension, subjectRanking } from "../../analytics.ts";
 import { db } from "../../db/database.ts";
 import { TASK_SELECT, getIncident, listIncidents, serializeTasks, type TaskRow } from "../../incidents.ts";
 import { areaLink, type AreaScope } from "../../scope.ts";
@@ -59,6 +58,15 @@ function matchIds(table: "clients" | "departments" | "categories" | "chats" | "a
     return rows.filter((row) => plain(row.name).includes(needle)).map((row) => row.id);
 }
 
+/** Personas atendidas cuyo nombre contiene el texto, dentro del alcance. */
+function matchSubjects(query: string, scope: AreaScope): number[] {
+    const needle = plain(query).trim();
+    return db
+        .all<{ id: number; name: string }>(`SELECT s.id, s.name FROM action_subjects s WHERE ${scope.on("s")} AND s.merged_into IS NULL`)
+        .filter((person) => plain(person.name).includes(needle))
+        .map((person) => person.id);
+}
+
 function matchPeople(query: string, scope: AreaScope): number[] {
     const needle = plain(query).trim();
     return db
@@ -101,9 +109,10 @@ const indicadores = tool(
 const ranking = tool(
     "ranking",
     "Armando el ranking",
-    "Cuenta y ordena incidencias o tareas por una dimensión. Sirve para: qué cliente tiene más incidencias, qué categoría ocurre más, qué departamento, grupo de WhatsApp, quién reporta más, prioridad, área, acción asignada o responsable con más tareas. Las canceladas no cuentan. Si preguntan quién tiene más atrasos sin decir un periodo, usa el campo atrasadas_hoy_en_total.",
+    "Cuenta y ordena incidencias o tareas por una dimensión. Sirve para: qué cliente tiene más incidencias, qué categoría ocurre más, qué departamento, grupo de WhatsApp, quién reporta más, prioridad, área, acción asignada, responsable con más tareas, o persona_atendida: a quién se capacitó o retroalimentó más seguido (cuenta tareas realizadas por la fecha en que se atendió, con desglose por acción). Las canceladas no cuentan. Si preguntan quién tiene más atrasos sin decir un periodo, usa el campo atrasadas_hoy_en_total.",
     z.object({
-        dimension: z.enum(["cliente", "categoria", "departamento", "grupo", "reportero", "prioridad", "area", "accion", "responsable"]),
+        dimension: z.enum(["cliente", "categoria", "departamento", "grupo", "reportero", "prioridad", "area", "accion", "responsable", "persona_atendida"]),
+        accion: textArg.describe("Sólo con persona_atendida: contar sólo esta acción, por ejemplo Retroalimentación."),
         ...periodArgs,
         comparar_desde: dateArg.describe("Si se da, cada fila trae también su valor en este periodo."),
         comparar_hasta: dateArg,
@@ -115,7 +124,11 @@ const ranking = tool(
         const range = isoRange(desde, hasta);
         const limit = args.limite ?? 10;
         let rows: unknown[];
-        if (args.dimension === "accion") rows = actionTypeCounts(scope, range);
+        if (args.dimension === "persona_atendida") {
+            const actions = args.accion ? matchIds("action_types", args.accion, scope) : undefined;
+            rows = subjectRanking(scope, desde, hasta, args.comparar_desde ?? undefined, args.comparar_hasta ?? undefined, actions)
+                .map((row) => ({ nombre: row.name, ...(row.group ? { es_un_equipo: true } : {}), veces: row.total, ...(args.comparar_desde ? { antes: row.previous } : {}), por_accion: row.actions }));
+        } else if (args.dimension === "accion") rows = actionTypeCounts(scope, range);
         else if (args.dimension === "responsable") {
             // Lo atrasado de hoy no depende del periodo: se da aparte para no subcontarlo.
             const overdueToday = new Map(overdueNow(scope, today).map((row) => [row.name, row.total]));
@@ -229,12 +242,13 @@ const detalleIncidencia = tool(
 const buscarTareas = tool(
     "buscar_tareas",
     "Revisando tareas",
-    "Lista tareas de seguimiento y cuántas hay, las más vencidas primero. Filtra por estado (pendiente, atrasada, realizada, en_revision), responsable, acción y cliente. IMPORTANTE: desde y hasta filtran por la fecha en que se REPORTÓ la incidencia; para saber lo atrasado o pendiente de hoy NO pases fechas.",
+    "Lista tareas de seguimiento y cuántas hay, las más vencidas primero. Filtra por estado (pendiente, atrasada, realizada, en_revision), responsable, acción, cliente y persona atendida (a quién se capacitó o retroalimentó). IMPORTANTE: desde y hasta filtran por la fecha en que se REPORTÓ la incidencia; para saber lo atrasado o pendiente de hoy NO pases fechas.",
     z.object({
         estado: z.enum(["pendiente", "atrasada", "realizada", "en_revision"]).nullable().optional(),
         responsable: textArg,
         accion: textArg,
         cliente: textArg,
+        persona_atendida: textArg.describe("Tareas en las que se atendió a esta persona."),
         ...periodArgs,
         limite: limitArg.describe("Máximo de resultados; por defecto 10."),
     }),
@@ -253,6 +267,7 @@ const buscarTareas = tool(
         if (args.responsable) where.push(`t.assignee_id IN (${matchPeople(args.responsable, scope).join(",") || "0"})`);
         if (args.accion) where.push(`t.action_type_id IN (${matchIds("action_types", args.accion, scope).join(",") || "0"})`);
         if (args.cliente) where.push(`EXISTS (SELECT 1 FROM incident_clients l WHERE l.incident_id = i.id AND l.client_id IN (${matchIds("clients", args.cliente, scope).join(",") || "0"}))`);
+        if (args.persona_atendida) where.push(`EXISTS (SELECT 1 FROM task_subjects ts WHERE ts.task_id = t.id AND ts.subject_id IN (${matchSubjects(args.persona_atendida, scope).join(",") || "0"}))`);
         if (args.desde) { where.push("i.reported_at >= ?"); params.push(localToIso(args.desde)); }
         if (args.hasta) { where.push("i.reported_at < ?"); params.push(localToIso(addDays(args.hasta, 1))); }
         const clause = where.join(" AND ");
@@ -342,8 +357,8 @@ const apelaciones = tool(
 const catalogos = tool(
     "catalogos",
     "Consultando catálogos",
-    "Nombres disponibles en un catálogo, para saber cómo se llama un cliente, categoría, departamento, grupo, acción o responsable.",
-    z.object({ tipo: z.enum(["clientes", "categorias", "departamentos", "grupos", "acciones", "responsables"]) }),
+    "Nombres disponibles en un catálogo, para saber cómo se llama un cliente, categoría, departamento, grupo, acción, responsable o persona atendida.",
+    z.object({ tipo: z.enum(["clientes", "categorias", "departamentos", "grupos", "acciones", "responsables", "personas_atendidas"]) }),
     (args, scope) => {
         const names = (sql: string) => db.all<{ name: string }>(sql).map((row) => row.name);
         switch (args.tipo) {
@@ -352,13 +367,14 @@ const catalogos = tool(
             case "departamentos": return names(`SELECT DISTINCT x.name FROM departments x WHERE ${scope.on("x")} AND x.active = 1 ORDER BY x.name`);
             case "grupos": return names(`SELECT DISTINCT x.name FROM chats x WHERE ${scope.on("x")} ORDER BY x.name`);
             case "acciones": return names(`SELECT DISTINCT x.name FROM action_types x WHERE ${scope.on("x")} AND x.active = 1 ORDER BY x.name`);
+            case "personas_atendidas": return names(`SELECT DISTINCT x.name FROM action_subjects x WHERE ${scope.on("x")} AND x.active = 1 AND x.merged_into IS NULL ORDER BY x.name`);
             default:
                 return names(`SELECT DISTINCT u.name FROM users u JOIN user_areas ua ON ua.user_id = u.id WHERE ua.area_id IN (${scope.areaIds.join(",")}) AND u.active = 1 ORDER BY u.name`);
         }
     },
 );
 
-const dimensionArg = z.enum(["cliente", "categoria", "departamento", "grupo", "reportero", "prioridad", "area", "accion", "responsable"]);
+const dimensionArg = z.enum(["cliente", "categoria", "departamento", "grupo", "reportero", "prioridad", "area", "accion", "responsable", "persona_atendida"]);
 const measureArg = z.enum(["incidencias", "tareas", "realizadas", "pendientes", "atrasadas"]);
 const filterArgs = {
     cliente: textArg.describe("Sólo este cliente."),

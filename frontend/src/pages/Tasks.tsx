@@ -63,7 +63,7 @@ export function TaskCard({ task, showAssignee, highlight, onComplete }: { task: 
             </div>
             <RequestNote task={task} />
             {task.status === "realizada" && (
-                <p className="chico"><strong>Se atendió a:</strong> {task.subjects || "sin registrar"}{task.notes ? `. ${task.notes}` : ""}</p>
+                <p className="chico"><strong>Se atendió a:</strong> {task.subjectNames.join(", ") || task.subjects || "sin registrar"}{task.notes ? `. ${task.notes}` : ""}</p>
             )}
             <div className="fila entre">
                 <span className="chico suave">{showAssignee ? `Responsable: ${task.assignee.name}` : ""}</span>

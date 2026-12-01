@@ -4,21 +4,29 @@
 #   sudo ./deploy/instalar.sh                  # primera vez o actualización
 #   sudo ./deploy/instalar.sh --ip 192.168.1.50
 #   sudo ./deploy/instalar.sh --admin carlos "Carlos Sosa"
+#   sudo ./deploy/instalar.sh --puerto-http 8081 --puerto-https 8443
 #
-# Se puede correr las veces que haga falta: nunca borra datos ni cambia contraseñas.
+# Se puede correr las veces que haga falta: nunca borra datos ni cambia contraseñas,
+# y si una corrida anterior falló, retoma desde donde se quedó.
+#
+# Si un puerto ya lo usa otro programa (otra app, un nginx), elige uno libre y lo
+# guarda en .env. Dentro de WSL usa la IP de Windows y deja listo el script de
+# Windows que reenvía los puertos (deploy/windows/bitacora-red.ps1).
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$DIR"
 
-if [ "$(id -u)" -ne 0 ]; then exec sudo --preserve-env=OPENAI_API_KEY bash "$0" "$@"; fi
+if [ "$(id -u)" -ne 0 ]; then exec sudo --preserve-env=OPENAI_API_KEY,WSL_DISTRO_NAME,WSL_INTEROP bash "$0" "$@"; fi
 
-IP_ARG="" ADMIN_USER="admin" ADMIN_NAME="Administrador"
+IP_ARG="" ADMIN_USER="admin" ADMIN_NAME="Administrador" HTTP_ARG="" HTTPS_ARG=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --ip) IP_ARG="$2"; shift 2 ;;
+        --puerto-http) HTTP_ARG="$2"; shift 2 ;;
+        --puerto-https) HTTPS_ARG="$2"; shift 2 ;;
         --admin) ADMIN_USER="$2"; ADMIN_NAME="${3:-$2}"; shift 3 ;;
-        -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
         *) echo "Opción desconocida: $1" >&2; exit 1 ;;
     esac
 done
@@ -78,8 +86,40 @@ poner() {
 IPS="$(hostname -I 2>/dev/null || true)"
 DETECTADA="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}' | head -1)"
 ACTUAL="$(valor SERVER_IP)"
+es_ip() { [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; }
+
+# Dentro de WSL los usuarios entran por la IP de la máquina Windows, no por la de WSL.
+WSL="" WIN_IP="" MIRRORED=""
+if [ -n "${BITACORA_WSL:-}" ] || grep -qi microsoft /proc/version 2>/dev/null; then
+    WSL=1
+    if [ -z "${WSL_INTEROP:-}" ]; then WSL_INTEROP="$(ls /run/WSL/*_interop 2>/dev/null | head -1 || true)"; export WSL_INTEROP; fi
+    PS_EXE="$(command -v powershell.exe || ls /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe 2>/dev/null || true)"
+    if [ -n "$PS_EXE" ]; then
+        WIN_IP="$(timeout 30 "$PS_EXE" -NoProfile -NonInteractive -Command \
+            "(Get-NetIPConfiguration | Where-Object { \$_.IPv4DefaultGateway -and \$_.NetAdapter.Status -eq 'Up' } | Select-Object -First 1).IPv4Address.IPAddress" \
+            2>/dev/null | tr -d '\r' | head -1 || true)"
+        es_ip "$WIN_IP" || WIN_IP=""
+    fi
+    [ -n "$WIN_IP" ] && [[ " $IPS " == *" $WIN_IP "* ]] && MIRRORED=1
+    ok "WSL detectado$([ -n "$WIN_IP" ] && echo ", IP de Windows $WIN_IP")$([ -n "$MIRRORED" ] && echo " (red en modo mirrored)")"
+fi
+
 if [ -n "$IP_ARG" ]; then
+    es_ip "$IP_ARG" || falla "\"$IP_ARG\" no es una IP."
     SERVER_IP="$IP_ARG"
+elif [ -n "$WSL" ]; then
+    if [ -n "$WIN_IP" ]; then
+        [ -n "$ACTUAL" ] && [ "$ACTUAL" != "$WIN_IP" ] && aviso "La IP guardada ($ACTUAL) no es la de Windows; se usa $WIN_IP."
+        SERVER_IP="$WIN_IP"
+    elif [ -n "$ACTUAL" ] && ! [[ " $IPS " == *" $ACTUAL "* ]]; then
+        aviso "No pude preguntarle a Windows su IP; se conserva la guardada ($ACTUAL)."
+        SERVER_IP="$ACTUAL"
+    elif interactivo; then
+        read -r -p "    IP de la máquina Windows (la que escriben los usuarios en el navegador): " SERVER_IP
+        es_ip "$SERVER_IP" || falla "\"$SERVER_IP\" no es una IP."
+    else
+        falla "No pude averiguar la IP de Windows. Pásala con --ip (en Windows: ipconfig)."
+    fi
 elif [ -n "$ACTUAL" ] && [[ " $IPS " == *" $ACTUAL "* ]]; then
     SERVER_IP="$ACTUAL"
 else
@@ -120,13 +160,57 @@ fi
 mkdir -p data
 chown 1000:1000 data
 
-# ---------------------------------------------------------------- Firewall
+# ---------------------------------------------------------------- Puertos
+paso "Puertos"
+# Ocupado = alguien escucha ahí y no es un contenedor de esta misma instalación.
+usado() { ss -Hltn "( sport = :$1 )" 2>/dev/null | grep -q .; }
+nuestro() { docker compose ps --format '{{.Ports}}' 2>/dev/null | grep -qE "[:\]]$1->"; }
+ocupado() { usado "$1" && ! nuestro "$1"; }
+TOMADOS=" "
+# elegir VARIABLE forzado candidatos...: el que se pidió, el ya guardado o el primero libre.
+elegir() {
+    local var=$1 forzado=$2 puerto="" guardado candidato
+    shift 2
+    guardado="$(valor "$var")"
+    if [ -n "$forzado" ]; then puerto="$forzado"
+    elif [ -n "$guardado" ]; then puerto="$guardado"
+    else
+        for candidato in "$@"; do
+            if ! ocupado "$candidato" && [[ "$TOMADOS" != *" $candidato "* ]]; then puerto="$candidato"; break; fi
+        done
+        [ -n "$puerto" ] || falla "No encontré un puerto libre para $var entre: $*"
+    fi
+    [[ "$puerto" =~ ^[0-9]+$ ]] || falla "$var: \"$puerto\" no es un puerto."
+    if ocupado "$puerto"; then
+        ss -Hltnp "( sport = :$puerto )" >&2 || true
+        falla "El puerto $puerto ($var) ya lo usa otro programa (arriba). Elige otro con --puerto-http / --puerto-https."
+    fi
+    if [ -n "$guardado" ] && [ "$guardado" != "$puerto" ]; then aviso "$var cambia de $guardado a $puerto."; fi
+    poner "$var" "$puerto"
+    TOMADOS="$TOMADOS$puerto "
+    printf -v "$var" '%s' "$puerto"
+}
+# En WSL, el 80 y el 443 de Windows suelen ser de otra app: se empieza por 8081 y 8443.
+if [ -n "$WSL" ]; then
+    elegir HTTP_PORT "$HTTP_ARG" 8081 8082 8083 8090 8091
+    elegir HTTPS_PORT "$HTTPS_ARG" 8443 8444 8445 9443 9444
+else
+    elegir HTTP_PORT "$HTTP_ARG" 80 8081 8082 8083 8090
+    elegir HTTPS_PORT "$HTTPS_ARG" 443 8443 8444 8445 9443
+fi
+elegir EVOLUTION_PORT "" 8080 18080 18081 18082 28080
+ok "Para los usuarios: $HTTP_PORT (HTTP, sólo para bajar el certificado) y $HTTPS_PORT (HTTPS)"
+ok "Evolution Manager, sólo desde el servidor: $EVOLUTION_PORT"
+SUFIJO=""
+[ "$HTTPS_PORT" = 443 ] || SUFIJO=":$HTTPS_PORT"
+SUFIJO_HTTP=""
+[ "$HTTP_PORT" = 80 ] || SUFIJO_HTTP=":$HTTP_PORT"
+
 if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
-    paso "Firewall"
     ufw allow OpenSSH >/dev/null
-    ufw allow 80/tcp >/dev/null
-    ufw allow 443/tcp >/dev/null
-    ok "Abiertos 22, 80 y 443"
+    ufw allow "$HTTP_PORT/tcp" >/dev/null
+    ufw allow "$HTTPS_PORT/tcp" >/dev/null
+    ok "Firewall (ufw): abiertos 22, $HTTP_PORT y $HTTPS_PORT"
 fi
 
 # ---------------------------------------------------------------- Servicios
@@ -152,10 +236,11 @@ docker compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > bi
     || falla "Caddy no generó el certificado. Revisa: docker compose logs caddy"
 chmod 644 bitacora-ca.crt
 HUELLA="$(openssl x509 -in bitacora-ca.crt -noout -fingerprint -sha256 | cut -d= -f2)"
-if curl -fsS --cacert bitacora-ca.crt "https://$SERVER_IP/api/health" >/dev/null 2>&1; then
+# Se conecta directo al puerto local: en WSL, la IP de Windows no reenvía nada hasta correr el script de Windows.
+if curl -fsS --cacert bitacora-ca.crt --connect-to "$SERVER_IP:$HTTPS_PORT:127.0.0.1:$HTTPS_PORT" "https://$SERVER_IP$SUFIJO/api/health" >/dev/null 2>&1; then
     ok "HTTPS verificado con el certificado local"
 else
-    aviso "No pude comprobar https://$SERVER_IP desde el propio servidor; revisa: docker compose logs caddy"
+    aviso "No pude comprobar https://$SERVER_IP$SUFIJO desde el propio servidor; revisa: docker compose logs caddy"
 fi
 
 # ---------------------------------------------------------------- Primer administrador
@@ -183,8 +268,8 @@ cat <<EOF
 
 $(printf '\033[1;32m')Listo.$(printf '\033[0m')
 
-  App:              https://$SERVER_IP
-  Certificado:      http://$SERVER_IP/certificado.crt   (instalarlo una vez en cada dispositivo)
+  App:              https://$SERVER_IP$SUFIJO
+  Certificado:      http://$SERVER_IP$SUFIJO_HTTP/certificado.crt   (instalarlo una vez en cada dispositivo)
   Huella SHA-256:   $HUELLA
 EOF
 if [ -n "${CLAVE:-}" ]; then
@@ -193,6 +278,25 @@ if [ -n "${CLAVE:-}" ]; then
   Usuario:          $ADMIN_USER
   Contraseña:       $CLAVE      <- anótala ahora, no se vuelve a mostrar
 EOF
+fi
+if [ -n "$WSL" ]; then
+    # Una copia en C:\ProgramData\Bitacora: Windows la puede ejecutar aunque WSL esté apagado.
+    PS_ARGS="-Carpeta $DIR"
+    [ -n "${WSL_DISTRO_NAME:-}" ] && PS_ARGS="$PS_ARGS -Distro $WSL_DISTRO_NAME"
+    if mkdir -p /mnt/c/ProgramData/Bitacora 2>/dev/null && cp deploy/windows/bitacora-red.ps1 /mnt/c/ProgramData/Bitacora/ 2>/dev/null; then
+        PS_RUTA='C:\ProgramData\Bitacora\bitacora-red.ps1'
+    else
+        PS_RUTA="\\\\wsl.localhost\\${WSL_DISTRO_NAME:-Ubuntu}$(echo "$DIR" | tr '/' '\\')\\deploy\\windows\\bitacora-red.ps1"
+    fi
+    cat <<FIN
+
+  $(printf '\033[1;33m')Falta un paso en Windows$(printf '\033[0m'), en PowerShell como administrador, para que la red local llegue a WSL:
+
+    powershell -ExecutionPolicy Bypass -File $PS_RUTA $PS_ARGS
+        revisa cómo está el reenvío de puertos, sin cambiar nada
+    powershell -ExecutionPolicy Bypass -File $PS_RUTA $PS_ARGS -Aplicar
+        reenvía $HTTP_PORT y $HTTPS_PORT a WSL y los abre en el firewall (no toca los de otras apps)
+FIN
 fi
 cat <<EOF
 

@@ -82,7 +82,7 @@ export function App() {
                         <Route path="/incidencias/:id" element={<IncidentDetailPage />} />
                         <Route path="/tareas" element={<Tasks />} />
                         <Route path="/asistente" element={<Assistant />} />
-                        {admin && <Route path="/indicadores" element={<StatsPage />} />}
+                        <Route path="/indicadores" element={<StatsPage />} />
                         {admin && <Route path="/config/:tab?" element={<Config />} />}
                         <Route path="/cuenta" element={<Account />} />
                         <Route path="*" element={<Navigate to={home} replace />} />

@@ -257,7 +257,7 @@ test("apelar pausa el plazo y el admin reasigna o rechaza", async () => {
     assert.equal((await lavSup("POST", `/tasks/${lavTask}/appeal`, { reason: "Esta tarea es del turno nocturno" })).status, 201);
 
     assert.equal((await lavSup("GET", "/tasks?status=atrasada")).body.length, 0, "en apelación no cuenta como atrasada");
-    assert.equal((await lavSup("POST", `/tasks/${lavTask}/complete`, { subjects: "x", doneDate: localDate() })).status, 409);
+    assert.equal((await lavSup("POST", `/tasks/${lavTask}/complete`, { subjectNames: ["x"], doneDate: localDate() })).status, 409);
     assert.equal((await lavSup("POST", `/tasks/${lavTask}/correct`, { field: "topic", reason: "ya hay otra" })).status, 409);
     assert.equal((await lavAdmin("GET", "/notifications")).body.items.some((n: any) => n.kind === "task-appeal"), true);
     assert.equal((await lavAdmin("GET", "/requests/count")).body.pending, 1);
@@ -309,7 +309,12 @@ test("corregir: elige el campo, explica y el admin lo aplica", async () => {
 test("un supervisor sólo ve lo suyo y sólo de sus áreas", async () => {
     assert.equal((await tinSup("GET", `/incidents/${lavIncident}`)).status, 404);
     assert.equal((await tinSup("GET", "/incidents")).body.total, 0);
-    assert.equal((await lavSup("GET", "/stats")).status, 403);
+    // Sus indicadores sólo cuentan sus tareas y las incidencias de ellas.
+    const own = (await lavSup("GET", "/stats")).body;
+    assert.ok(own.byAssignee.every((row: any) => row.name === "lavsup"));
+    assert.equal((await lavAdmin("GET", "/stats")).body.byAssignee.some((row: any) => row.name !== "lavsup"), true, "el admin ve a todos");
+    assert.equal(own.byArea.length, 0);
+    assert.equal((await tinSup("GET", "/stats")).body.current.incidents.total, 0);
     superAdmin.area("all");
     assert.equal((await superAdmin("GET", "/incidents")).body.total >= 2, true);
     assert.equal((await superAdmin("POST", "/incidents", { description: "x", reportedAt: new Date().toISOString() })).status, 409, "para escribir hay que elegir un área");

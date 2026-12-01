@@ -13,6 +13,8 @@ Reemplaza la bitácora en Excel de incidencias reportadas por WhatsApp. Un núme
    - **Separar:** eran dos incidencias en mensajes seguidos.
    - **Juntar:** lo contrario, varios reportes del mismo grupo que son una sola incidencia.
 4. **Tareas.** Cada supervisora ve sólo las suyas y registra a quién atendió y en qué fecha, igual que las dos últimas columnas del Excel. Cuando todas las tareas de una incidencia están realizadas, la incidencia queda atendida.
+   - **Personas atendidas:** a quién se capacitó o retroalimentó se escribe un nombre por ficha, con sugerencias de quienes ya se han atendido en el área. Así Indicadores y el asistente pueden decir a quién se le da seguimiento más seguido. Los equipos ("Personal de ruta") se cuentan aparte de las personas. En **Configuración, Catálogos, Personas atendidas** se corrigen nombres, se unen duplicados y se oculta lo que no es una persona. Lo capturado antes como texto libre se enlaza solo cuando se reconocen nombres; las frases se quedan como texto (`backend/src/subjects.ts`).
+   - **Indicadores:** las supervisoras también los ven, con sólo sus tareas y las incidencias de ellas.
 5. **Avisos.** Tarea nueva, tareas atrasadas (un aviso al día, a partir de las 8:00), reportes por revisar y WhatsApp desconectado. Aparecen en la campana y, si el dispositivo lo permite, como notificación push.
 
 Sin IA configurada, el sistema todavía propone lo siguiente, y el administrador lo corrige antes de aprobar:

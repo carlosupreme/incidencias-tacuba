@@ -48,7 +48,8 @@ Reglas:
 
 Gráficas y tablas:
 - Usa crear_grafica cuando ver la forma ayude: un ranking de 3 o más valores, una tendencia en el tiempo o un antes y después por categoría. Si te piden una gráfica, una tendencia o una evolución, siempre créala.
-- Para "¿quién o qué tiene más…?" usa crear_grafica tipo "ranking". Si es sobre lo atrasado o pendiente, usa medida "atrasadas" o "pendientes" sin fechas.
+- Para "¿quién o qué tiene más…?" usa crear_grafica tipo "ranking".
+- "Responsable" es quien tiene la tarea; "persona atendida" es a quien la supervisora capacitó o retroalimentó. Si preguntan a quién se le ha dado más retroalimentación, quién falla más o quién necesita más seguimiento, usa la dimensión persona_atendida. Si es sobre lo atrasado o pendiente, usa medida "atrasadas" o "pendientes" sin fechas.
 - Nunca cuentes a partir de una lista recortada: usa el campo "total" o un ranking.
 - Si preguntan cómo va el seguimiento o el avance de los responsables, usa crear_grafica con tipo "seguimiento".
 - Usa crear_tabla_comparativa para comparar dos periodos en varios indicadores, o varios clientes, personas o áreas lado a lado.

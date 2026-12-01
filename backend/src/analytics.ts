@@ -1,5 +1,6 @@
 import { db } from "./db/database.ts";
 import type { AreaScope } from "./scope.ts";
+import { isGroupName } from "./subjects.ts";
 import { addDays, localToIso } from "./time.ts";
 
 /**
@@ -164,9 +165,53 @@ const TASK_DIMENSIONS = {
     ...DIMENSIONS,
     responsable: { label: "ux.name", join: "JOIN users ux ON ux.id = t.assignee_id" },
     accion: { label: "ax.name", join: "JOIN action_types ax ON ax.id = t.action_type_id" },
+    persona_atendida: { label: "sx.name", join: "JOIN task_subjects tsx ON tsx.task_id = t.id JOIN action_subjects sx ON sx.id = tsx.subject_id AND sx.active = 1" },
 } as const;
 
 export type AnyDimension = keyof typeof TASK_DIMENSIONS;
+
+/** Las que sólo existen en las tareas: se cuentan tareas, no incidencias. */
+export const isTaskDimension = (dimension: AnyDimension) => dimension === "responsable" || dimension === "accion" || dimension === "persona_atendida";
+
+// --- Personas atendidas ---
+
+export interface SubjectCount {
+    name: string;
+    /** Un equipo ("Personal de ruta") y no una persona. */
+    group: boolean;
+    total: number;
+    previous: number;
+    /** De qué fue: "Retroalimentación" 3, "Capacitación" 1. */
+    actions: Count[];
+}
+
+/**
+ * Quién recibió seguimiento más seguido: tareas realizadas por persona, fechadas
+ * cuando se atendió (no cuando se reportó la incidencia), contra otro periodo.
+ */
+export function subjectRanking(scope: AreaScope, from: string, to: string, previousFrom?: string, previousTo?: string, actionTypeIds?: number[]): SubjectCount[] {
+    const rows = (start: string, end: string) =>
+        db.all<{ name: string; action: string; total: number }>(
+            `SELECT s.name, a.name AS action, COUNT(DISTINCT t.id) AS total
+             FROM task_subjects ts JOIN action_subjects s ON s.id = ts.subject_id AND s.active = 1
+             JOIN tasks t ON t.id = ts.task_id JOIN incidents i ON i.id = t.incident_id JOIN action_types a ON a.id = t.action_type_id
+             WHERE ${scope.tasks("t")} AND i.status != 'cancelada' AND t.status = 'realizada' AND t.done_date >= ? AND t.done_date <= ?
+                   ${actionTypeIds ? `AND t.action_type_id IN (${ints(actionTypeIds)})` : ""}
+             GROUP BY s.id, a.id`,
+            start,
+            end,
+        );
+    const people = new Map<string, SubjectCount>();
+    const person = (name: string) => people.get(name) ?? people.set(name, { name, group: isGroupName(name), total: 0, previous: 0, actions: [] }).get(name)!;
+    for (const row of rows(from, to)) {
+        const entry = person(row.name);
+        entry.total += row.total;
+        entry.actions.push({ name: row.action, total: row.total });
+    }
+    if (previousFrom && previousTo) for (const row of rows(previousFrom, previousTo)) person(row.name).previous += row.total;
+    for (const entry of people.values()) entry.actions.sort((a, b) => b.total - a.total);
+    return [...people.values()].sort((a, b) => b.total - a.total || b.previous - a.previous || a.name.localeCompare(b.name));
+}
 
 function taskCondition(measure: Exclude<Measure, "incidencias">, today: string): { sql: string; params: string[] } {
     switch (measure) {
@@ -180,7 +225,17 @@ function taskCondition(measure: Exclude<Measure, "incidencias">, today: string):
 
 /** Cuenta una medida por dimensión. Responsable y acción sólo existen para tareas. */
 export function measureCounts(scope: AreaScope, dimension: AnyDimension, measure: Measure, range: Range, today: string, filter?: AnalyticsFilter): Count[] {
-    if (measure === "incidencias" && dimension !== "responsable" && dimension !== "accion") return groupedCounts(scope, dimension, range, filter);
+    if (measure === "incidencias" && !isTaskDimension(dimension)) return groupedCounts(scope, dimension as Dimension, range, filter);
+    if (dimension === "persona_atendida") {
+        // Sólo lo realizado dice a quién se atendió, y cuenta el día en que se atendió.
+        return db.all<Count>(
+            `SELECT sx.name AS name, COUNT(DISTINCT t.id) AS total FROM tasks t JOIN incidents i ON i.id = t.incident_id ${TASK_DIMENSIONS.persona_atendida.join}
+             WHERE ${scope.tasks("t")} AND i.status != 'cancelada' AND t.status = 'realizada'
+                   AND t.done_date >= date(?, 'localtime') AND t.done_date < date(?, 'localtime')${filterSql(filter)}
+             GROUP BY sx.id ORDER BY total DESC, name`,
+            ...range,
+        );
+    }
     const { label, join } = TASK_DIMENSIONS[dimension];
     const condition = taskCondition(measure === "incidencias" ? "tareas" : measure, today);
     return db.all<Count>(
@@ -245,7 +300,7 @@ export function aggregateProfile(scope: AreaScope, name: string, range: Range, t
 /** Varias medidas por cada valor de una dimensión: para comparar clientes, personas o áreas lado a lado. */
 export function dimensionProfiles(scope: AreaScope, dimension: AnyDimension, range: Range, today: string, filter?: AnalyticsFilter): Profile[] {
     const { label, join } = TASK_DIMENSIONS[dimension];
-    const taskBased = dimension === "responsable" || dimension === "accion";
+    const taskBased = isTaskDimension(dimension);
     const tasksJoin = `${taskBased ? "JOIN" : "LEFT JOIN"} tasks t ON t.incident_id = i.id AND ${scope.tasks("t")}`;
     return db.all<Profile>(
         `SELECT ${label} AS name,

@@ -103,7 +103,8 @@ export function Layout() {
                 <NavLink to="/incidencias"><Icon name="incidencias" /><span>Incidencias</span></NavLink>
                 <NavLink to="/tareas"><Icon name="tareas" /><span>{admin ? "Tareas" : "Mis tareas"}</span>{badge(admin ? tasks?.overdue : tasks?.pending)}</NavLink>
                 {catalogs?.ai && <NavLink to="/asistente"><Icon name="chispa" /><span>Asistente</span></NavLink>}
-                {admin && <NavLink to="/indicadores" className="oculto-movil"><Icon name="indicadores" /><span>Indicadores</span></NavLink>}
+                {/* En el teléfono, el admin la encuentra en "Más"; el supervisor tiene lugar en la barra. */}
+                <NavLink to="/indicadores" className={admin ? "oculto-movil" : ""}><Icon name="indicadores" /><span>Indicadores</span></NavLink>
                 {admin && <NavLink to="/config" className="oculto-movil"><Icon name="config" /><span>Configuración</span></NavLink>}
                 <NavLink to="/cuenta" className="pie"><Icon name="cuenta" /><span>Mi cuenta</span></NavLink>
                 <NavLink to="/cuenta" className="solo-movil"><Icon name="cuenta" /><span>{admin ? "Más" : "Cuenta"}</span></NavLink>

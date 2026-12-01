@@ -80,7 +80,7 @@ const MEASURE_UNIT: Record<Measure, string> = { incidencias: "incidencias", tare
 const MEASURE_GOOD: Record<Measure, "up" | "down" | "neutral"> = { incidencias: "down", tareas: "neutral", realizadas: "up", pendientes: "down", atrasadas: "down" };
 const DIMENSION_LABEL: Record<AnyDimension, string> = {
     cliente: "Cliente", categoria: "Categoría", departamento: "Departamento", grupo: "Grupo", reportero: "Quién reportó",
-    prioridad: "Prioridad", area: "Área", accion: "Acción", responsable: "Responsable",
+    prioridad: "Prioridad", area: "Área", accion: "Acción", responsable: "Responsable", persona_atendida: "Persona atendida",
 };
 
 const FAR_PAST = "2000-01-01";
@@ -210,7 +210,7 @@ function buckets(rows: { day: string; total: number }[], from: string, to: strin
 export function buildChart(args: ChartArgs, scope: AreaScope, filter: AnalyticsFilter): VisualOutput | { sin_datos: true; periodo: string } | { error: string } {
     const today = localDate();
     const generatedAt = new Date().toISOString();
-    const measure: Measure = args.medida ?? (args.dimension === "responsable" || args.dimension === "accion" ? "tareas" : "incidencias");
+    const measure: Measure = args.medida ?? (args.dimension === "persona_atendida" ? "realizadas" : args.dimension === "responsable" || args.dimension === "accion" ? "tareas" : "incidencias");
     const period = periods(args, measure, args.tipo === "comparacion", today);
     const range = isoRange(period.from, period.to);
     const where = `${scopeLabel(scope)}${describeFilter(filter, args)}`;
@@ -381,7 +381,7 @@ export function buildComparisonTable(
     const dimensionLabel = DIMENSION_LABEL[args.dimension];
 
     if (args.modo === "dimension") {
-        const measure: Measure = args.medida ?? (args.dimension === "responsable" || args.dimension === "accion" ? "tareas" : "incidencias");
+        const measure: Measure = args.medida ?? (args.dimension === "persona_atendida" ? "realizadas" : args.dimension === "responsable" || args.dimension === "accion" ? "tareas" : "incidencias");
         const period = periods(args, measure, true, today);
         if (!period.previous) return { error: "Indica un periodo para poder comparar." };
         const now = measureCounts(scope, args.dimension, measure, isoRange(period.from, period.to), today, filter);

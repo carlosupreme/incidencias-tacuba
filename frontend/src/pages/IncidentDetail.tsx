@@ -57,7 +57,7 @@ function TaskRow({ task, incidentId, admin, mine, canWrite }: { task: Task; inci
                         : <span className={`sello ${due.late ? "rojo" : "gris"}`}>{due.text}</span>}
             </div>
             <div className="pre">{task.topic}</div>
-            {done && <div className="chico"><strong>Se atendió a:</strong> {task.subjects || "sin registrar"}{task.notes ? `. ${task.notes}` : ""}</div>}
+            {done && <div className="chico"><strong>Se atendió a:</strong> {task.subjectNames.join(", ") || task.subjects || "sin registrar"}{task.notes ? `. ${task.notes}` : ""}</div>}
             {!done && task.subjects && <div className="chico suave">Sujetos anotados: {task.subjects}</div>}
             <RequestNote task={task} />
             {canWrite && (

@@ -1,4 +1,5 @@
 import { hashPassword } from "../auth.ts";
+import { linkSubjectsFromText } from "../subjects.ts";
 import { db } from "../db/database.ts";
 import { createIncident, createTask, logEvent, recomputeStatus } from "../incidents.ts";
 import { addDays, localDate, nowIso } from "../time.ts";
@@ -84,6 +85,7 @@ export async function seedSecondArea(adminId: number) {
                 now,
                 taskId,
             );
+            linkSubjectsFromText(taskId, areaId, sample.done);
             recomputeStatus(incident.id);
         }
     }

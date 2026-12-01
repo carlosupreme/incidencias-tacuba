@@ -3,8 +3,9 @@
 #   cp .env.example .env   # y edita los valores
 #   docker compose up -d --build
 #
-# Hacia la red local sólo se publican los puertos 80 y 443 (Caddy). Evolution,
-# Postgres y Redis no quedan expuestos fuera del servidor.
+# Hacia la red local sólo se publican los puertos de Caddy (80 y 443, o los que
+# el instalador haya elegido si estaban ocupados). Evolution, Postgres y Redis
+# no quedan expuestos fuera del servidor.
 #
 # En el servidor de producción se instala con: sudo ./deploy/instalar.sh
 
@@ -47,9 +48,11 @@ services:
     <<: *logs
     environment:
       SERVER_IP: ${SERVER_IP:?Falta SERVER_IP en .env}
+      # El puerto que ven los usuarios, para que la redirección a HTTPS no lo pierda.
+      HTTPS_PORT: ${HTTPS_PORT:-443}
     ports:
-      - "80:80"
-      - "443:443"
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -61,9 +64,9 @@ services:
     image: evoapicloud/evolution-api:v2.3.7
     restart: unless-stopped
     <<: *logs
-    # Sólo accesible desde el propio servidor (para el Manager: http://localhost:8080/manager).
+    # Sólo accesible desde el propio servidor, para el Manager (http://localhost:EVOLUTION_PORT/manager).
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${EVOLUTION_PORT:-8080}:8080"
     environment:
       SERVER_TYPE: http
       SERVER_PORT: "8080"

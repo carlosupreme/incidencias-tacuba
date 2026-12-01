@@ -11,6 +11,7 @@
  * con reglas de palabras clave SÓLO para que los indicadores tengan qué
  * mostrar: en la operación real las captura el administrador.
  */
+import { linkSubjectsFromText } from "../subjects.ts";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -130,6 +131,7 @@ async function approved(report: DemoReport, at: Date, options: { category: strin
     const taskId = createTask(incident.id, { actionTypeId: idOf("action_types", options.action), topic: options.topic, assigneeId: options.assignee, dueDate: addDays(localDate(), options.due) }, admin);
     if (options.done) {
         db.run("UPDATE tasks SET status = 'realizada', subjects = ?, done_date = ?, completed_by = ?, completed_at = ? WHERE id = ?", options.done, localDate(), options.assignee, nowIso(), taskId);
+        linkSubjectsFromText(taskId, LAV, options.done);
         logEvent(incident.id, options.assignee, `Registró el seguimiento de una tarea (${options.done})`);
         recomputeStatus(incident.id);
     }

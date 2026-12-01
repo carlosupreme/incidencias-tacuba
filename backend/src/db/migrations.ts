@@ -1,8 +1,11 @@
+import type { DatabaseSync } from "node:sqlite";
+import { backfillSubjects } from "../subjects.ts";
+
 /**
  * Migraciones, en orden. Cada entrada se aplica una sola vez (PRAGMA user_version).
  * Nunca se edita una ya publicada: se agrega otra al final.
  */
-export const MIGRATIONS: string[] = [
+export const MIGRATIONS: (string | ((raw: DatabaseSync) => void))[] = [
     `
     CREATE TABLE users (
         id INTEGER PRIMARY KEY,
@@ -395,4 +398,27 @@ export const MIGRATIONS: string[] = [
     `
     ALTER TABLE ai_messages ADD COLUMN suggestion TEXT;
     `,
+    // 5. Personas atendidas: a quién se capacitó o retroalimentó, para saber quién recibe más seguimiento.
+    `
+    CREATE TABLE action_subjects (
+        id INTEGER PRIMARY KEY,
+        area_id INTEGER NOT NULL REFERENCES areas(id),
+        name TEXT NOT NULL,
+        name_key TEXT NOT NULL,
+        -- 0: no se sugiere ni cuenta en indicadores (p. ej. no es una persona).
+        active INTEGER NOT NULL DEFAULT 1,
+        -- Si se unió con otra (dos formas de escribir el mismo nombre), cuál quedó.
+        merged_into INTEGER REFERENCES action_subjects(id),
+        created_at TEXT NOT NULL,
+        UNIQUE (area_id, name_key)
+    );
+    CREATE TABLE task_subjects (
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        subject_id INTEGER NOT NULL REFERENCES action_subjects(id),
+        PRIMARY KEY (task_id, subject_id)
+    );
+    CREATE INDEX task_subjects_subject ON task_subjects(subject_id);
+    `,
+    // 6. Los nombres que se reconocen en lo ya capturado como texto libre.
+    backfillSubjects,
 ];

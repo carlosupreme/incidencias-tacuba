@@ -15,6 +15,7 @@ import { notificationsRouter } from "./routes/notifications.ts";
 import { reportsRouter } from "./routes/reports.ts";
 import { requestsRouter } from "./routes/requests.ts";
 import { statsRouter } from "./routes/stats.ts";
+import { subjectsRouter } from "./routes/subjects.ts";
 import { tasksRouter } from "./routes/tasks.ts";
 import { usersRouter } from "./routes/users.ts";
 import { webhookRouter, whatsappRouter } from "./routes/whatsapp.ts";
@@ -66,6 +67,7 @@ export function createApp() {
     api.use("/incidents", withScope, incidentsRouter);
     api.use("/tasks", withScope, tasksRouter);
     api.use("/stats", withScope, statsRouter);
+    api.use("/subjects", withScope, subjectsRouter);
     api.use("/assistant", withScope, assistantRouter);
     if (config.demo) api.use("/demo", withScope, demoRouter);
     api.use((_req, _res) => {

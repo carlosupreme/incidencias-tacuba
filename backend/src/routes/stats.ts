@@ -1,18 +1,17 @@
 import { Router } from "express";
 import {
-    actionTypeCounts, assigneeCounts, comparedCounts, dailyCounts, groupedCounts, isoRange, monthlyHistory, overdueNow, periodSummary,
+    actionTypeCounts, assigneeCounts, comparedCounts, dailyCounts, groupedCounts, isoRange, monthlyHistory, overdueNow, periodSummary, subjectRanking,
 } from "../analytics.ts";
-import { requireAreaAdmin } from "../scope.ts";
 import { addDays, isDate, localDate } from "../time.ts";
 
 export const statsRouter = Router();
-statsRouter.use(requireAreaAdmin);
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 /**
  * Indicadores de un periodo comparados contra otro (por defecto, el tramo
  * inmediatamente anterior del mismo largo), dentro del área elegida o de todas.
+ * Un supervisor ve lo mismo, pero sólo de sus tareas y las incidencias de ellas.
  */
 statsRouter.get("/", (req, res) => {
     const scope = req.scope!;
@@ -49,5 +48,6 @@ statsRouter.get("/", (req, res) => {
         byActionType: actionTypeCounts(scope, range),
         byAssignee: assigneeCounts(scope, range, today),
         overdueNow: overdueNow(scope, today),
+        bySubject: subjectRanking(scope, from, to, previousFrom, previousTo),
     });
 });

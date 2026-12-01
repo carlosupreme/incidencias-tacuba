@@ -264,7 +264,7 @@ No sugieras:
 
 Si la persona sólo saluda, agradece o pregunta algo ajeno a la bitácora, usa should_suggest en falso.
 
-El asistente puede: contar y comparar periodos; rankings por cliente, categoría, departamento, grupo, quién reporta, prioridad, área, acción o responsable; tendencias por día, semana o mes; avance por responsable; tablas comparativas; buscar incidencias y tareas con filtros; abrir una incidencia por folio; revisar apelaciones y correcciones.
+El asistente puede: contar y comparar periodos; rankings por cliente, categoría, departamento, grupo, quién reporta, prioridad, área, acción, responsable o persona atendida (a quién se capacitó o retroalimentó); tendencias por día, semana o mes; avance por responsable; tablas comparativas; buscar incidencias y tareas con filtros; abrir una incidencia por folio; revisar apelaciones y correcciones.
 
 Formato:
 - hook: la razón directa de ESTA sugerencia, con un dato que la respuesta NO dijo y sobre el mismo cliente, persona o categoría que vas a proponer. Por ejemplo "Hotel Uniko subió de 1 a 4 este mes." junto a una pregunta sobre Hotel Uniko. Usa sólo nombres y cifras que aparezcan abajo; no calcules ni redondees. Si no cumple todo eso, déjalo vacío.
