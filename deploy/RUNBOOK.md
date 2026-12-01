@@ -126,7 +126,8 @@ Los servicios arrancan solos al reiniciar el servidor.
 **Evolution Manager** (panel de WhatsApp) sólo escucha dentro del servidor. Para abrirlo desde tu computadora, con un túnel SSH:
 
 ```bash
-ssh -L 8080:127.0.0.1:8080 usuario@IP-DEL-SERVIDOR
+grep EVOLUTION_PORT /opt/bitacora/.env          # en el servidor: el puerto que eligió el instalador (8080 si estaba libre)
+ssh -L 8080:127.0.0.1:PUERTO usuario@IP-DEL-SERVIDOR
 # y en tu navegador: http://localhost:8080/manager  (la llave es EVOLUTION_API_KEY de .env)
 ```
 
@@ -148,7 +149,47 @@ Pide escribir `RESTAURAR` y guarda lo que había en `data/antes-de-restaurar-*`.
 
 **Si cambió la IP del servidor:** `sudo ./deploy/instalar.sh` la detecta, la corrige y renueva el certificado del sitio. Para forzar una: `sudo ./deploy/instalar.sh --ip 192.168.1.60`. Avisa a todos la nueva dirección.
 
-## 7. Si algo falla
+## 7. Servidor Windows con WSL2 (y otra app en el mismo servidor)
+
+Si el servidor es Windows y la Bitácora corre en Ubuntu dentro de WSL2, los usuarios entran por la IP de Windows. Además, el 80 y el 443 suelen ser de otra app (por ejemplo, el nginx con Laravel). El instalador lo detecta solo:
+
+- Usa la IP de Windows para el certificado. Si no la puede averiguar, la pregunta o se pasa con `--ip`.
+- En WSL usa los puertos **8081** (HTTP, para bajar el certificado) y **8443** (HTTPS, la app). Si están ocupados, toma los siguientes libres. Evolution usa el 8080, o el 18080 si el 8080 está ocupado.
+- Guarda los puertos en `.env`. Si una corrida falló, se vuelve a correr el mismo comando y retoma. Para elegirlos a mano: `--puerto-http N --puerto-https N`.
+- Deja una copia de `deploy/windows/bitacora-red.ps1` en `C:\ProgramData\Bitacora`.
+
+La app queda en `https://IP-DE-WINDOWS:8443` y el certificado en `http://IP-DE-WINDOWS:8081/certificado.crt`.
+
+Luego, en Windows, en PowerShell **como administrador**:
+
+```powershell
+# 1. Revisa, sin cambiar nada: IP de Windows y de WSL, reenvíos de puertos (también los de otras apps),
+#    firewall, si responde por la IP de Windows y si algo lo rehace al reiniciar.
+powershell -ExecutionPolicy Bypass -File C:\ProgramData\Bitacora\bitacora-red.ps1
+
+# 2. Reenvía los puertos de la Bitácora a WSL y los abre en el firewall. No toca los de otras apps;
+#    si alguno de sus puertos ya es de otra app, se detiene y lo dice.
+powershell -ExecutionPolicy Bypass -File C:\ProgramData\Bitacora\bitacora-red.ps1 -Aplicar
+
+# 3. Para que sobreviva a reinicios: una tarea que al encender Windows levanta WSL, rehace el reenvío
+#    (la IP de WSL cambia en cada reinicio) y mantiene WSL encendido. Pide tu contraseña de Windows.
+powershell -ExecutionPolicy Bypass -File C:\ProgramData\Bitacora\bitacora-red.ps1 -ProgramarAlArranque
+```
+
+Si la instalación no está en `/opt/bitacora` o hay varias distribuciones, agrega `-Carpeta /ruta` y `-Distro Ubuntu`. Con `-Aplicar -IncluirOtrasApps` también se actualizan los reenvíos de otras apps que apunten a una IP vieja de WSL, con sus mismos puertos.
+
+Para que Docker arranque solo con WSL, Ubuntu necesita systemd. En `/etc/wsl.conf` debe estar:
+
+```ini
+[boot]
+systemd=true
+```
+
+Después hay que correr `wsl --shutdown` en Windows. El script de Windows avisa si falta.
+
+Antes de dar la instalación por terminada, reinicia Windows una vez y vuelve a correr el paso 1: todo debe salir en verde.
+
+## 8. Si algo falla
 
 | Síntoma | Qué revisar |
 |---|---|
