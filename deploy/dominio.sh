@@ -345,6 +345,8 @@ ok "Sitio $DOMINIO configurado ($SITIO)"
 
 paso "Aplicando y pidiendo el certificado"
 docker compose up -d caddy 2>&1 | grep -vE '^ *$' | sed 's/^/    /' | tail -3
+# Si Caddy ya corría, no se recrea: se le pide releer la configuración (o se reinicia si no puede).
+docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || docker compose restart caddy >/dev/null 2>&1
 for i in $(seq 1 36); do
     curl -fsS -m 10 --connect-to "$DOMINIO:443:127.0.0.1:$HTTPS_PORT" "https://$DOMINIO/api/health" >/dev/null 2>&1 && { CERT_OK=1; break; }
     sleep 5
@@ -352,7 +354,7 @@ done
 if [ -n "${CERT_OK:-}" ]; then
     ok "Certificado de Let's Encrypt obtenido: https://$DOMINIO responde con un certificado de confianza"
 else
-    docker compose logs --since 5m caddy 2>&1 | grep -iE "error|$DOMINIO" | tail -8 | sed 's/^/    /' >&2
+    docker compose logs --since 3m caddy 2>&1 | grep -iE "error|$DOMINIO" | tail -8 | sed 's/^/    /' >&2
     falla "Todavía no hay certificado para $DOMINIO (arriba, lo que dijo Caddy). Puedes volver a correr este script: retoma."
 fi
 
