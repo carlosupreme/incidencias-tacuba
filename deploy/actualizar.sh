@@ -239,11 +239,11 @@ a=d.get("accion"); print(a if a in ("aplicar","revisar") else ""); print(str(d.g
             revisar || true
             exit 0
         fi
-        # Sin pedidos, revisa GitHub cada 30 minutos.
+        # Sin pedidos, revisa GitHub cada 15 minutos (la app avisa a los súper admins si hay algo nuevo).
         ultima="$(python3 -c 'import json,sys
 try: print(json.load(open(sys.argv[1])).get("revisado") or "")
 except Exception: print("")' "$ESTADO")"
-        if [ -z "$ultima" ] || [ $(( $(date +%s) - $(date -d "$ultima" +%s 2>/dev/null || echo 0) )) -ge 1800 ]; then revisar || true; fi
+        if [ -z "$ultima" ] || [ $(( $(date +%s) - $(date -d "$ultima" +%s 2>/dev/null || echo 0) )) -ge 900 ]; then revisar || true; fi
         ;;
     *)
         sed -n '2,12p' "$0"

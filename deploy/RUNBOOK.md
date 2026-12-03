@@ -160,6 +160,8 @@ A mano, en el servidor:
 - `./deploy/actualizar.sh --aplicar` los instala.
 - `./deploy/actualizar.sh --desinstalar` deja de revisar.
 
+**Avisos:** cada 15 minutos el servidor pregunta a GitHub si hay cambios. GitHub no le puede avisar, porque el servidor solo es de la red local. Cuando encuentra cambios, los súper administradores reciben un aviso en la campana y como notificación push: "Hay N cambios nuevos para instalar". Al terminar cada actualización llega otro aviso con el resultado. El push llega al teléfono aunque no esté en la red, porque lo entregan Google o Apple, pero para instalar hay que entrar desde la red. Para recibirlo, activa las notificaciones en **Mi cuenta** con la dirección del dominio.
+
 No actualiza si en el servidor hay archivos modificados a mano: primero hay que subirlos a GitHub o descartarlos. El registro de la última actualización queda en `data/actualizacion/registro.log`.
 
 ## 6. Respaldos, restauración y cambios

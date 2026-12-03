@@ -5,6 +5,7 @@ import { createApp } from "./app.ts";
 import { config } from "./config.ts";
 import { openDb } from "./db/database.ts";
 import { startOverdueJob } from "./notifications.ts";
+import { startUpdateWatch } from "./updates.ts";
 import { purgeRejectedReports } from "./routes/reports.ts";
 import { webhookUrl } from "./settings.ts";
 import { evolutionConfigured } from "./whatsapp/evolution.ts";
@@ -20,6 +21,7 @@ const ai = getAiProvider();
 console.log(ai ? `IA: ${ai.name} (${ai.model})` : "IA apagada: falta OPENAI_API_KEY; la app funciona con captura manual.");
 
 startOverdueJob();
+startUpdateWatch();
 resumeDrafts();
 setInterval(() => {
     purgeRejectedReports().catch((error) => console.error("[limpieza]", error));

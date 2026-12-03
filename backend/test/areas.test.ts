@@ -657,3 +657,37 @@ test("actualizar desde GitHub: sólo el súper admin, y sólo si el actualizador
     assert.equal(JSON.parse(fs.readFileSync(path.join(folder, "solicitud.json"), "utf8")).accion, "revisar");
     fs.rmSync(folder, { recursive: true });
 });
+
+test("avisa a los súper admins cuando hay cambios nuevos en GitHub y cuando termina una actualización", async () => {
+    const { checkUpdateNews } = await import("../src/updates.ts");
+    const folder = path.join(process.env.DATA_DIR!, "actualizacion");
+    fs.mkdirSync(folder, { recursive: true });
+    const write = (state: object) => fs.writeFileSync(path.join(folder, "estado.json"), JSON.stringify(state));
+    const updates = async (session: typeof superAdmin) => (await session("GET", "/notifications")).body.items.filter((n: any) => n.kind.startsWith("update-"));
+
+    write({ pendientesTotal: 2, pendientes: [{ commit: "bbb2222", mensaje: "Corrige indicadores" }, { commit: "aaa1111", mensaje: "Mejora la bandeja" }] });
+    checkUpdateNews();
+    checkUpdateNews();
+    let mine = await updates(superAdmin);
+    assert.equal(mine.length, 1, "una sola vez por versión, aunque se revise cada minuto");
+    assert.equal(mine[0].title, "Hay 2 cambios nuevos para instalar");
+    assert.match(mine[0].body, /Corrige indicadores/);
+    assert.equal(mine[0].link, "/config/sistema");
+    assert.equal((await updates(lavAdmin)).length, 0, "sólo los súper admins");
+
+    // Un cambio más en GitHub: otro aviso. Al instalarse, el resultado.
+    write({ pendientesTotal: 3, pendientes: [{ commit: "ccc3333", mensaje: "Otro cambio" }] });
+    checkUpdateNews();
+    write({ pendientesTotal: 0, pendientes: [], actualizacion: { estado: "listo", detalle: "Actualizada de aaa1111 a ccc3333.", fin: "2026-12-03T18:00:00Z" } });
+    checkUpdateNews();
+    checkUpdateNews();
+    mine = await updates(superAdmin);
+    assert.equal(mine.length, 3);
+    assert.ok(mine.some((n: any) => n.title === "La Bitácora se actualizó"));
+
+    // "Ya estaba al día" no avisa.
+    write({ pendientesTotal: 0, actualizacion: { estado: "listo", detalle: "Ya estaba al día.", fin: "2026-12-03T19:00:00Z" } });
+    checkUpdateNews();
+    assert.equal((await updates(superAdmin)).length, 3);
+    fs.rmSync(folder, { recursive: true });
+});
