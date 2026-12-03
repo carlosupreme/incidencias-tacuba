@@ -566,8 +566,10 @@ dialog.visor[open] .lienzo { animation: funde 200ms ease-out; }
 .visor .lienzo { width: 100%; height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: #000; color: #fff; }
 .visor .barra { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: calc(0.5rem + env(safe-area-inset-top, 0px)) 0.75rem 0.5rem; font-size: 0.9375rem; }
 .visor .barra:last-child { padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom, 0px)); }
-.visor .medio { display: grid; place-items: center; min-height: 0; padding: 0 0.5rem; }
-.visor .medio img, .visor .medio video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
+/* La foto ocupa exactamente el espacio entre las barras y se ajusta dentro: una captura
+   muy larga queda a la altura de la pantalla en lugar de salirse. */
+.visor .medio { position: relative; min-height: 0; overflow: hidden; }
+.visor .medio img, .visor .medio video { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0 0.5rem; object-fit: contain; }
 .visor .boton { background: rgb(255 255 255 / 0.16); color: #fff; }
 
 .avisos { position: absolute; z-index: 40; top: calc(100% + 8px); right: 0.25rem; width: min(calc(100vw - 1rem), 23rem); max-height: min(70dvh, 32rem); overflow: auto; overscroll-behavior: contain; background: var(--surface); color: var(--label); border-radius: 16px; box-shadow: var(--shadow-2), 0 0 0 0.5px var(--sep); transform-origin: top right; animation: aparece 180ms var(--ease-out); }
