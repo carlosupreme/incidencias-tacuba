@@ -127,7 +127,7 @@ Todos los comandos se corren en el servidor, dentro de `/opt/bitacora`. Después
 | Ver registros | `docker compose logs -f --tail 100 app` (o `evolution`, `caddy`) |
 | Reiniciar todo | `docker compose restart` |
 | Detener / levantar | `docker compose down` / `docker compose up -d` |
-| Actualizar la app | Desde tu computadora: `./deploy/publicar.sh usuario@IP-DEL-SERVIDOR` |
+| Actualizar la app | Botón **Configuración → Sistema → Actualizar ahora**, o `./deploy/actualizar.sh --aplicar` (ver abajo) |
 | Cambiar la llave de OpenAI | Edita `OPENAI_API_KEY` en `.env` y `docker compose up -d` |
 | Restablecer la contraseña de un admin | `docker compose exec app node dist/scripts/createAdmin.js admin "Nombre"` |
 | Respaldar ahora | `sudo ./deploy/respaldar.sh` |
@@ -140,6 +140,27 @@ Los servicios arrancan solos al reiniciar el servidor.
 - **API Key:** el valor de `EVOLUTION_API_KEY` en `.env` (`grep EVOLUTION_API_KEY .env`).
 
 Esa llave controla el WhatsApp del sistema: dásela solo a quien administre la conexión. Dentro del propio servidor también responde en `http://127.0.0.1:EVOLUTION_PORT`.
+
+### Actualizar desde GitHub con un botón
+
+Lo que se sube a GitHub se instala desde **Configuración → Sistema** (solo súper administradores). Ahí se ven la versión instalada y los cambios nuevos, y el botón **Actualizar ahora** se encarga de todo:
+- Trae los cambios (`git pull`).
+- Reconstruye, lo que instala las dependencias.
+- Reinicia los servicios.
+- Comprueba que la app arranque. Si la versión nueva no arranca, regresa sola a la anterior.
+
+La app no toca git ni Docker: solo deja la solicitud en `data/actualizacion/`. Quien la atiende es `deploy/actualizar.sh`, que revisa cada minuto desde el crontab del dueño de la instalación. Para activarlo, una sola vez y sin sudo:
+
+```bash
+./deploy/actualizar.sh --instalar
+```
+
+A mano, en el servidor:
+- `./deploy/actualizar.sh --revisar` muestra si hay cambios.
+- `./deploy/actualizar.sh --aplicar` los instala.
+- `./deploy/actualizar.sh --desinstalar` deja de revisar.
+
+No actualiza si en el servidor hay archivos modificados a mano: primero hay que subirlos a GitHub o descartarlos. El registro de la última actualización queda en `data/actualizacion/registro.log`.
 
 ## 6. Respaldos, restauración y cambios
 
@@ -199,7 +220,48 @@ Después hay que correr `wsl --shutdown` en Windows. El script de Windows avisa 
 
 Antes de dar la instalación por terminada, reinicia Windows una vez y vuelve a correr el paso 1: todo debe salir en verde.
 
-## 8. Si algo falla
+## 8. Dominio propio con certificado de confianza (opcional)
+
+Con un dominio (por ejemplo `bitacora.tuempresa.com`), los teléfonos y computadoras confían en el certificado sin instalar nada. La dirección queda sin puerto, y las notificaciones y la instalación de la app funcionan en cualquier dispositivo. La app **sigue siendo solo de la red local**: el dominio apunta a la IP local del servidor y no se abre nada a internet.
+
+El certificado es de Let's Encrypt, validado por DNS en Cloudflare. Así no se usa el puerto 80, que puede ser de otra app.
+
+**Antes (desde cualquier lugar, una sola vez):**
+
+1. El DNS del dominio debe estar en Cloudflare (el plan gratis basta). Si hoy está en otro proveedor, agrega el dominio en Cloudflare y cambia los nameservers donde lo compraste.
+2. Crea un token: Cloudflare, My Profile, API Tokens, Create Token, plantilla **Edit zone DNS**. En permisos agrega también **Zone, Zone, Read**. En *Zone Resources* elige solo tu dominio.
+3. Guarda el token en el `.env` del servidor, para que no pase por chats ni correos: `CF_API_TOKEN=...`
+
+**En el servidor (Ubuntu o WSL, como el dueño de la instalación, sin sudo):**
+
+```bash
+cd ~/incidencias && git pull
+./deploy/dominio.sh --dominio bitacora.tuempresa.com
+```
+
+El script:
+- Valida el token.
+- Crea o actualiza en Cloudflare el registro `A` del dominio hacia la IP del servidor, sin proxy.
+- Construye Caddy con el módulo de Cloudflare.
+- Valida la configuración antes de tocar lo que está corriendo.
+- Espera el certificado.
+- En WSL, hace que el 443 de Windows llegue a la Bitácora. Para otro puerto: `--puerto 9443`.
+
+Se puede repetir, y si algo falla, retoma.
+
+- `./deploy/dominio.sh --revisar` muestra a qué IP resuelve el dominio (público y en la red) y cuándo vence el certificado. Caddy lo renueva solo mientras el token siga vigente.
+- `./deploy/dominio.sh --quitar` vuelve a dejarla solo por IP.
+
+La dirección por IP sigue funcionando con el certificado local. Al pasar al dominio, cada persona tiene que:
+- Entrar de nuevo con su usuario.
+- Volver a activar las notificaciones en **Mi cuenta**.
+- Si tenía la app instalada, reinstalarla desde la nueva dirección.
+
+**Si el dominio no abre dentro de la red**, revisa en una computadora con `nslookup bitacora.tuempresa.com`. Si no devuelve la IP del servidor, puede ser una de dos cosas:
+- El DNS aún no propaga. Espera unos minutos.
+- El router (o el DNS de la empresa) bloquea nombres públicos que apuntan a IPs locales, lo que se llama *protección contra DNS rebinding*. Agrega una excepción para el dominio, o un registro local que lo resuelva a la IP del servidor.
+
+## 9. Si algo falla
 
 | Síntoma | Qué revisar |
 |---|---|

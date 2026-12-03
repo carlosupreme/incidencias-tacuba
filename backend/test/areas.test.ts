@@ -622,3 +622,38 @@ test("siguiente pregunta: se basa en datos reales, no repite y 'sí' la ejecuta"
     const signals = buildSignals(resolveScope({ ...supervisor, isSuperAdmin: false }, ids.lav!), localDate()).join(" ");
     assert.ok(!signals.includes("lavsup2"), "un supervisor no recibe señales de otras personas");
 });
+
+test("actualizar desde GitHub: sólo el súper admin, y sólo si el actualizador del servidor responde", async () => {
+    const folder = path.join(process.env.DATA_DIR!, "actualizacion");
+    assert.equal((await lavAdmin("GET", "/system")).status, 403);
+    assert.equal((await lavSup("POST", "/system/update")).status, 403);
+
+    // Sin actualizador instalado no se puede pedir nada.
+    assert.equal((await superAdmin("GET", "/system")).body.connected, false);
+    const offline = await superAdmin("POST", "/system/update");
+    assert.equal(offline.status, 409);
+    assert.match(offline.body.error, /actualizar.sh --instalar/);
+
+    // Con latido reciente, la solicitud queda para el servidor.
+    fs.mkdirSync(folder, { recursive: true });
+    const state = { latido: new Date().toISOString(), version: { commit: "abc1234", mensaje: "versión instalada" }, pendientes: [{ commit: "def5678", mensaje: "cambio" }], pendientesTotal: 1 };
+    fs.writeFileSync(path.join(folder, "estado.json"), JSON.stringify(state));
+    const status = (await superAdmin("GET", "/system")).body;
+    assert.equal(status.connected, true);
+    assert.equal(status.pendingTotal, 1);
+    assert.equal((await superAdmin("POST", "/system/update")).status, 202);
+    const request = JSON.parse(fs.readFileSync(path.join(folder, "solicitud.json"), "utf8"));
+    assert.equal(request.accion, "aplicar");
+    assert.equal(request.por, "super");
+    assert.equal((await superAdmin("POST", "/system/update")).status, 409, "no se pide dos veces");
+    assert.equal((await superAdmin("POST", "/system/check")).status, 409, "ya hay una actualización pedida");
+
+    // Mientras corre no se pide otra; si quedó colgada hace mucho, ya no bloquea.
+    fs.rmSync(path.join(folder, "solicitud.json"));
+    fs.writeFileSync(path.join(folder, "estado.json"), JSON.stringify({ ...state, actualizacion: { estado: "en_curso", inicio: new Date().toISOString() } }));
+    assert.equal((await superAdmin("POST", "/system/update")).status, 409);
+    fs.writeFileSync(path.join(folder, "estado.json"), JSON.stringify({ ...state, actualizacion: { estado: "en_curso", inicio: new Date(Date.now() - 3_600_000).toISOString() } }));
+    assert.equal((await superAdmin("POST", "/system/check")).status, 202);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(folder, "solicitud.json"), "utf8")).accion, "revisar");
+    fs.rmSync(folder, { recursive: true });
+});

@@ -43,13 +43,16 @@ services:
       - evolution
 
   caddy:
-    image: caddy:2
+    # Con dominio, deploy/dominio.sh construye una imagen con el módulo de DNS de Cloudflare.
+    image: ${CADDY_IMAGE:-caddy:2}
     restart: unless-stopped
     <<: *logs
     environment:
       SERVER_IP: ${SERVER_IP:?Falta SERVER_IP en .env}
       # El puerto que ven los usuarios, para que la redirección a HTTPS no lo pierda.
       HTTPS_PORT: ${HTTPS_PORT:-443}
+      # Sólo con dominio: para validar el certificado por DNS y renovarlo.
+      CF_API_TOKEN: ${CF_API_TOKEN:-}
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
@@ -57,6 +60,7 @@ services:
       - "${MANAGER_PORT:-8444}:8444"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy.d:/etc/caddy/sites:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:

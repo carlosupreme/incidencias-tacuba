@@ -41,6 +41,9 @@ https://{$SERVER_IP}:8444 {
 	reverse_proxy evolution:8080
 }
 
+# Con dominio (deploy/dominio.sh): sus sitios, con certificado de Let's Encrypt.
+import sites/*
+
 http://{$SERVER_IP} {
 	# El certificado raíz se descarga por HTTP, para poder instalarlo antes de confiar en él.
 	handle /certificado.crt {

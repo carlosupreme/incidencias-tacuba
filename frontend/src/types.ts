@@ -315,3 +315,29 @@ export interface WhatsAppStatus {
     monitoredChats: number;
     lastMessageAt: string | null;
 }
+
+export interface SystemCommit { commit: string; fecha: string; autor?: string; mensaje: string }
+/** Actualizaciones desde GitHub (deploy/actualizar.sh en el servidor). */
+export interface SystemStatus {
+    connected: boolean;
+    running: boolean;
+    request: { action: string; by: string; at: string } | null;
+    repo: string | null;
+    branch: string | null;
+    version: SystemCommit | null;
+    checkedAt: string | null;
+    checkError: string | null;
+    pending: SystemCommit[];
+    pendingTotal: number;
+    update: {
+        estado?: "en_curso" | "listo" | "revertido" | "fallo";
+        paso?: string | null;
+        detalle?: string | null;
+        inicio?: string;
+        fin?: string | null;
+        por?: string;
+        desde?: string;
+        hacia?: string;
+        registro?: string[];
+    } | null;
+}

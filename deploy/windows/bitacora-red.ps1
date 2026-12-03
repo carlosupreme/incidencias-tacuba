@@ -203,8 +203,21 @@ if (-not $cfg.ContainsKey("SERVER_IP")) {
 $puertoHttp = 80; if ($cfg["HTTP_PORT"]) { $puertoHttp = [int]$cfg["HTTP_PORT"] }
 $puertoHttps = 443; if ($cfg["HTTPS_PORT"]) { $puertoHttps = [int]$cfg["HTTPS_PORT"] }
 $puertoPanel = 0; if ($cfg["MANAGER_PORT"]) { $puertoPanel = [int]$cfg["MANAGER_PORT"] }
-$nuestros = @($puertoHttp, $puertoHttps)
-if ($puertoPanel) { $nuestros += $puertoPanel }
+$dominio = $cfg["DOMAIN"]
+$puertoDominio = 0; if ($dominio -and $cfg["DOMAIN_PORT"]) { $puertoDominio = [int]$cfg["DOMAIN_PORT"] }
+
+# Puerto de Windows -> puerto dentro de WSL. Con dominio, el 443 de Windows llega
+# al HTTPS de la Bitácora para que la dirección no lleve puerto.
+# (Un diccionario normal: en uno [ordered], $mapa[8081] se lee como posición y no como llave.)
+$mapa = @{}
+$nuestros = @()
+function AgregarPuerto([int]$windows, [int]$wsl) {
+    if ($windows -and -not $script:mapa.ContainsKey($windows)) { $script:mapa[$windows] = $wsl; $script:nuestros += $windows }
+}
+AgregarPuerto $puertoHttp $puertoHttp
+AgregarPuerto $puertoHttps $puertoHttps
+AgregarPuerto $puertoPanel $puertoPanel
+AgregarPuerto $puertoDominio $puertoHttps
 
 if ($cfg["SERVER_IP"] -ne $winIp) {
     Ojo "La Bitácora tiene guardada la IP $($cfg["SERVER_IP"]), pero Windows tiene $winIp."
@@ -229,8 +242,9 @@ if ($Aplicar) {
 
         $reglas = ReglasPortproxy
         foreach ($puerto in $nuestros) {
+            $destino = $mapa[$puerto]
             # Nunca se le quita un puerto a otra app.
-            $ajena = $reglas | Where-Object { $_.Puerto -eq $puerto -and $_.PuertoDestino -ne $puerto }
+            $ajena = $reglas | Where-Object { $_.Puerto -eq $puerto -and $_.PuertoDestino -ne $destino }
             if ($ajena) {
                 Mal "El puerto $puerto de Windows ya lo reenvía otra app (a $($ajena[0].Destino):$($ajena[0].PuertoDestino)). No lo toco."
                 Nota "Reinstala la Bitácora con otro puerto: sudo $Carpeta/deploy/instalar.sh --puerto-http N --puerto-https N"
@@ -244,8 +258,8 @@ if ($Aplicar) {
                 Terminar 1
             }
             netsh interface portproxy delete v4tov4 listenport=$puerto listenaddress=0.0.0.0 2>&1 | Out-Null
-            netsh interface portproxy add v4tov4 listenport=$puerto listenaddress=0.0.0.0 connectport=$puerto connectaddress=$wslIp | Out-Null
-            Bien "Windows ${puerto} -> WSL ${wslIp}:${puerto}"
+            netsh interface portproxy add v4tov4 listenport=$puerto listenaddress=0.0.0.0 connectport=$destino connectaddress=$wslIp | Out-Null
+            Bien "Windows ${puerto} -> WSL ${wslIp}:${destino}"
         }
         if ($IncluirOtrasApps) {
             foreach ($regla in ($reglas | Where-Object { $nuestros -notcontains $_.Puerto -and (EsIpDeWsl $_.Destino) -and $_.Destino -ne $wslIp })) {
@@ -284,15 +298,17 @@ foreach ($regla in $reglas) {
 Titulo "Puertos de la Bitácora"
 $problemas = 0
 foreach ($puerto in $nuestros) {
+    $destino = $mapa[$puerto]
     $tipo = "HTTP, para bajar el certificado"
     if ($puerto -eq $puertoHttps) { $tipo = "HTTPS, la app" }
     if ($puerto -eq $puertoPanel) { $tipo = "HTTPS, panel de Evolution" }
+    if ($puerto -eq $puertoDominio -and $destino -ne $puerto) { $tipo = "HTTPS con dominio, llega al $destino de WSL" }
     Write-Host "  Puerto $puerto ($tipo)"
-    if (Responde $wslIp $puerto) { Bien "Responde dentro de WSL" } else { Mal "No responde dentro de WSL ($wslIp). Revisa en Ubuntu: cd $Carpeta && docker compose ps"; $problemas++ }
+    if (Responde $wslIp $destino) { Bien "Responde dentro de WSL" } else { Mal "No responde dentro de WSL ($wslIp). Revisa en Ubuntu: cd $Carpeta && docker compose ps"; $problemas++ }
     if (-not $mirrored) {
         $regla = $reglas | Where-Object { $_.Puerto -eq $puerto } | Select-Object -First 1
         if (-not $regla) { Mal "Windows no lo reenvía a WSL. Corre este script con -Aplicar."; $problemas++ }
-        elseif ($regla.PuertoDestino -ne $puerto) { Mal "Windows lo reenvía a otra app ($($regla.Destino):$($regla.PuertoDestino))."; $problemas++ }
+        elseif ($regla.PuertoDestino -ne $destino) { Mal "Windows lo reenvía a otra app ($($regla.Destino):$($regla.PuertoDestino))."; $problemas++ }
         elseif ($regla.Destino -ne $wslIp) { Mal "El reenvío apunta a $($regla.Destino), una IP vieja de WSL. Corre este script con -Aplicar."; $problemas++ }
         else { Bien "Windows lo reenvía a WSL" }
     }
@@ -303,9 +319,22 @@ foreach ($puerto in $nuestros) {
 }
 
 $tarea = Get-ScheduledTask -TaskName $NombreTarea -ErrorAction SilentlyContinue
+# También vale otra tarea de arranque que llame a este script (por ejemplo, la que ya levanta WSL para otra app).
+$otraTarea = $null
+if (-not $tarea) {
+    foreach ($t in (Get-ScheduledTask -ErrorAction SilentlyContinue)) {
+        foreach ($accion in $t.Actions) {
+            $texto = "$($accion.Execute) $($accion.Arguments)"
+            if ($texto -match "bitacora-red") { $otraTarea = $t; break }
+            if ($texto -match '([A-Za-z]:\\[^"]+?\.ps1)' -and (Test-Path $Matches[1]) -and ((Get-Content $Matches[1] -Raw -ErrorAction SilentlyContinue) -match "bitacora-red")) { $otraTarea = $t; break }
+        }
+        if ($otraTarea) { break }
+    }
+}
 Titulo "Después de reiniciar Windows"
 if ($mirrored) { Nota "En modo mirrored no hay reenvío que rehacer; sólo hace falta que WSL arranque." }
 if ($tarea) { Bien "La tarea `"$NombreTarea`" levanta WSL y rehace el reenvío ($($tarea.State))." }
+elseif ($otraTarea) { Bien "La tarea `"$($otraTarea.TaskName)`" llama a este script al arrancar y rehace el reenvío." }
 else { Ojo "Nada rehace el reenvío ni arranca WSL al encender Windows. Crea la tarea con -ProgramarAlArranque." }
 
 $sufijo = ""; if ($puertoHttps -ne 443) { $sufijo = ":$puertoHttps" }
@@ -316,6 +345,12 @@ if ($problemas -eq 0) {
     Write-Host "  App:          https://$winIp$sufijo"
     Write-Host "  Certificado:  http://$winIp$sufijoHttp/certificado.crt"
     if ($puertoPanel) { Write-Host "  Panel de WhatsApp (Evolution): https://${winIp}:$puertoPanel/manager" }
+    if ($dominio) {
+        $sufijoDominio = ""
+        $publico = $puertoDominio; if (-not $publico) { $publico = $puertoHttps }
+        if ($publico -ne 443) { $sufijoDominio = ":$publico" }
+        Write-Host "  Con dominio:  https://$dominio$sufijoDominio   (panel: https://${dominio}:$puertoPanel/manager)"
+    }
 } else {
     Write-Host "Hay $problemas cosa(s) por resolver (arriba, en rojo)." -ForegroundColor Yellow
 }

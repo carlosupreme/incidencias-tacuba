@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { NavLink, useNavigate, useParams } from "react-router";
 import { api } from "../api.ts";
 import { ChooseArea } from "../components/AreaGate.tsx";
+import { SystemPanel } from "../components/SystemPanel.tsx";
 import { Confirm, Empty, Field, Icon, Loading, Modal, dismiss, toast } from "../components/ui.tsx";
 import { fmtWhen, plural } from "../format.ts";
 import { useAction, useArea, useCatalogs, useSettings, useUser } from "../hooks.ts";
@@ -507,6 +508,7 @@ const TABS = [
     { path: "areas", label: "Áreas", element: <AreasTab />, superOnly: true },
     { path: "personas", label: "Personas", element: <People />, superOnly: true },
     { path: "whatsapp", label: "WhatsApp y grupos", element: <WhatsApp />, superOnly: true },
+    { path: "sistema", label: "Sistema", element: <SystemPanel />, superOnly: true },
 ];
 
 export function Config() {

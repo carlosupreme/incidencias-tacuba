@@ -5,3 +5,6 @@ data/
 *.log
 data-demo/
 bitacora-ca.crt
+# Configuración del dominio que genera deploy/dominio.sh
+caddy.d/*
+!caddy.d/.gitkeep
