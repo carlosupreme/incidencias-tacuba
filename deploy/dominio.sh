@@ -1,32 +1,38 @@
 #!/usr/bin/env bash
 # Pone la Bitácora en un dominio propio con certificado de Let's Encrypt.
 #
-#   ./deploy/dominio.sh --dominio bitacora.ejemplo.com --token-cloudflare TOKEN
+#   ./deploy/dominio.sh --dominio bitacora.ejemplo.com                           # DNS en cualquier lado (cPanel, etc.)
+#   ./deploy/dominio.sh --dominio bitacora.ejemplo.com --token-cloudflare TOKEN   # DNS en Cloudflare
 #   ./deploy/dominio.sh --revisar        # cómo está el dominio y su certificado
 #   ./deploy/dominio.sh --quitar         # vuelve a entrar sólo por IP
 #
-# El certificado se valida por DNS en Cloudflare: no hay que abrir el servidor a
-# internet ni usar el puerto 80 (que puede ser de otra app). El dominio apunta a
-# la IP local del servidor, así que sólo abre dentro de la red, igual que hoy,
-# pero los teléfonos y computadoras confían en él sin instalar nada.
+# El certificado se valida por DNS: no hay que abrir el servidor a internet ni
+# usar el puerto 80 (que puede ser de otra app). El dominio apunta a la IP local
+# del servidor, así que sólo abre dentro de la red, igual que hoy, pero los
+# teléfonos y computadoras confían en él sin instalar nada.
 #
-# Requisitos: el DNS del dominio administrado en Cloudflare (el plan gratis basta)
-# y un token de API con permisos Zone > Zone > Read y Zone > DNS > Edit sobre esa zona.
+# Dos formas de validar:
+#   - acme-dns (si no hay Cloudflare): quien administra el DNS agrega una sola vez
+#     un registro A y un CNAME de _acme-challenge; el script dice cuáles.
+#   - Cloudflare: con un token (Zone > Zone > Read y Zone > DNS > Edit) el script
+#     crea el registro solo.
 # Se corre como el dueño de la instalación (no necesita sudo) y se puede repetir.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$DIR"
 
-DOMINIO="" TOKEN="${CF_API_TOKEN:-}" PUERTO="" ACCION="alta"
+DOMINIO="" TOKEN="${CF_API_TOKEN:-}" PUERTO="" ACCION="alta" METODO="" ACMEDNS_URL="https://auth.acme-dns.io"
 while [ $# -gt 0 ]; do
     case "$1" in
         --dominio) DOMINIO="$2"; shift 2 ;;
         --token-cloudflare) TOKEN="$2"; shift 2 ;;
         --puerto) PUERTO="$2"; shift 2 ;;
+        --metodo) METODO="$2"; shift 2 ;;
+        --acme-dns-url) ACMEDNS_URL="$2"; shift 2 ;;
         --revisar) ACCION="revisar"; shift ;;
         --quitar) ACCION="quitar"; shift ;;
-        -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
         *) echo "Opción desconocida: $1" >&2; exit 1 ;;
     esac
 done
@@ -52,7 +58,7 @@ borrar() { sed -i "/^$1=/d" .env; }
 SERVER_IP="$(valor SERVER_IP)"
 HTTPS_PORT="$(valor HTTPS_PORT)"; HTTPS_PORT="${HTTPS_PORT:-443}"
 MANAGER_PORT="$(valor MANAGER_PORT)"; MANAGER_PORT="${MANAGER_PORT:-8444}"
-IMAGEN="bitacora-caddy:cloudflare"
+IMAGEN="bitacora-caddy:dns"
 SITIO="caddy.d/dominio.caddy"
 WSL=""
 grep -qi microsoft /proc/version 2>/dev/null && WSL=1
@@ -86,6 +92,7 @@ reenvio_windows() {
 # Cuál es la IP pública del registro (Cloudflare DoH) y cuál ve la red local.
 ip_publica() { curl -fsS -m 10 -H 'accept: application/dns-json' "https://1.1.1.1/dns-query?name=$1&type=A" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next((a["data"] for a in d.get("Answer", []) if a.get("type") == 1), ""))' 2>/dev/null || true; }
 ip_local() { getent ahostsv4 "$1" 2>/dev/null | awk 'NR==1 {print $1}'; }
+cname_publico() { curl -fsS -m 10 -H 'accept: application/dns-json' "https://1.1.1.1/dns-query?name=$1&type=CNAME" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next((a["data"].rstrip(".") for a in d.get("Answer", []) if a.get("type") == 5), ""))' 2>/dev/null || true; }
 
 # Llamadas a la API de Cloudflare. El token va por variable de entorno, nunca en la línea de comandos.
 cloudflare() {
@@ -170,6 +177,10 @@ if [ "$ACCION" = "revisar" ]; then
     PUBLICA="$(ip_publica "$DOMINIO")"; LOCAL="$(ip_local "$DOMINIO")"
     [ "$PUBLICA" = "$SERVER_IP" ] && ok "DNS público: $DOMINIO -> $PUBLICA" || aviso "DNS público: $DOMINIO -> ${PUBLICA:-(nada)}; debería ser $SERVER_IP"
     [ "$LOCAL" = "$SERVER_IP" ] && ok "Desde la red local resuelve a $LOCAL" || aviso "Desde la red local resuelve a ${LOCAL:-(nada)}; ver 'Si no abre' en deploy/RUNBOOK.md"
+    if [ "$(valor DOMAIN_DNS)" = "acme-dns" ]; then
+        DELEGADO="$(cname_publico "_acme-challenge.$DOMINIO")"
+        [ "$DELEGADO" = "$(valor ACMEDNS_FULLDOMAIN)" ] && ok "Renovación por acme-dns: _acme-challenge.$DOMINIO -> $DELEGADO" || aviso "_acme-challenge.$DOMINIO apunta a ${DELEGADO:-(nada)}; debería ser $(valor ACMEDNS_FULLDOMAIN). Sin eso no se renueva."
+    fi
     if CERT="$(echo | timeout 10 openssl s_client -connect "127.0.0.1:$HTTPS_PORT" -servername "$DOMINIO" 2>/dev/null | openssl x509 -noout -issuer -enddate 2>/dev/null)"; then
         ok "Certificado: $(echo "$CERT" | sed -n 's/^issuer=.*O = \([^,]*\).*/\1/p') — vence $(echo "$CERT" | sed -n 's/^notAfter=//p') (Caddy lo renueva solo)"
     else
@@ -194,7 +205,7 @@ if [ "$ACCION" = "quitar" ]; then
             || aviso "En Windows (como administrador): netsh interface portproxy delete v4tov4 listenport=$PUERTO_DOMINIO listenaddress=0.0.0.0"
         reenvio_windows
     fi
-    [ -n "$DOMINIO" ] && aviso "El registro DNS de $DOMINIO sigue en Cloudflare; bórralo ahí si ya no se usa."
+    [ -n "$DOMINIO" ] && aviso "Los registros DNS de $DOMINIO siguen donde se crearon; bórralos ahí si ya no se usan."
     exit 0
 fi
 
@@ -203,21 +214,77 @@ DOMINIO="$(printf '%s' "${DOMINIO:-$(valor DOMAIN)}" | tr 'A-Z' 'a-z' | sed 's|^
 if [ -z "$DOMINIO" ] && interactivo; then read -r -p "Dominio para la Bitácora (por ejemplo bitacora.tuempresa.com): " DOMINIO; fi
 [[ "$DOMINIO" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || falla "\"$DOMINIO\" no parece un dominio. Ejemplo: --dominio bitacora.tuempresa.com"
 [ -n "$TOKEN" ] || TOKEN="$(valor CF_API_TOKEN)"
-if [ -z "$TOKEN" ] && interactivo; then read -r -s -p "Token de API de Cloudflare: " TOKEN; echo; fi
-[ -n "$TOKEN" ] || falla "Falta el token de Cloudflare: --token-cloudflare TOKEN (permisos Zone > Zone > Read y Zone > DNS > Edit)."
 [ -n "$SERVER_IP" ] || falla "No hay SERVER_IP en .env."
+# Con token de Cloudflare se usa Cloudflare; si no, acme-dns.
+METODO="${METODO:-$([ -n "$TOKEN" ] && echo cloudflare || echo acme-dns)}"
 
-paso "Cloudflare"
-SALIDA="$(cloudflare verificar)" || falla "$SALIDA"
-ok "Token válido"
-SALIDA="$(cloudflare registro "$DOMINIO" "$SERVER_IP")" || falla "$SALIDA"
-while IFS= read -r linea; do
-    case "$linea" in AVISO:*) aviso "${linea#AVISO: }" ;; *) ok "Registro DNS $linea" ;; esac
-done <<<"$SALIDA"
+if [ "$METODO" = "cloudflare" ]; then
+    [ -n "$TOKEN" ] || falla "Falta el token de Cloudflare: --token-cloudflare TOKEN (permisos Zone > Zone > Read y Zone > DNS > Edit)."
+    paso "Cloudflare"
+    SALIDA="$(cloudflare verificar)" || falla "$SALIDA"
+    ok "Token válido"
+    SALIDA="$(cloudflare registro "$DOMINIO" "$SERVER_IP")" || falla "$SALIDA"
+    while IFS= read -r linea; do
+        case "$linea" in AVISO:*) aviso "${linea#AVISO: }" ;; *) ok "Registro DNS $linea" ;; esac
+    done <<<"$SALIDA"
+    VALIDA_TLS="dns cloudflare {env.CF_API_TOKEN}"
+    VALIDA_ENV=(-e "CF_API_TOKEN=$TOKEN")
+    VALIDA_TEXTO="Cloudflare"
+elif [ "$METODO" = "acme-dns" ]; then
+    paso "acme-dns"
+    if [ -z "$(valor ACMEDNS_USERNAME)" ]; then
+        # Una sola vez: una cuenta que sólo puede publicar el registro de validación.
+        CUENTA="$(curl -fsS -m 30 -X POST "$ACMEDNS_URL/register" 2>&1)" || falla "No pude registrarme en $ACMEDNS_URL: $CUENTA"
+        LEIDO="$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["username"]); print(d["password"]); print(d["subdomain"]); print(d["fulldomain"])' "$CUENTA" 2>/dev/null)" \
+            || falla "Respuesta inesperada de $ACMEDNS_URL."
+        poner ACMEDNS_USERNAME "$(sed -n 1p <<<"$LEIDO")"
+        poner ACMEDNS_PASSWORD "$(sed -n 2p <<<"$LEIDO")"
+        poner ACMEDNS_SUBDOMAIN "$(sed -n 3p <<<"$LEIDO")"
+        poner ACMEDNS_FULLDOMAIN "$(sed -n 4p <<<"$LEIDO")"
+        poner ACMEDNS_SERVER_URL "$ACMEDNS_URL"
+        chmod 600 .env
+        ok "Cuenta creada en $ACMEDNS_URL (guardada en .env)"
+    else
+        ok "Cuenta de acme-dns ya creada ($(valor ACMEDNS_SERVER_URL))"
+    fi
+    DESTINO="$(valor ACMEDNS_FULLDOMAIN)"
+    DELEGADO="$(cname_publico "_acme-challenge.$DOMINIO")"
+    PUBLICA="$(ip_publica "$DOMINIO")"
+    [ "$PUBLICA" = "$SERVER_IP" ] && ok "Registro A: $DOMINIO -> $SERVER_IP" || aviso "Registro A: $DOMINIO -> ${PUBLICA:-(no existe)}"
+    if [ "$DELEGADO" != "$DESTINO" ]; then
+        [ -n "$DELEGADO" ] && aviso "CNAME: _acme-challenge.$DOMINIO apunta a $DELEGADO, no a $DESTINO"
+        ZONA_NOMBRE="${DOMINIO%%.*}"
+        cat <<EOF
+
+  $(printf '\033[1;33m')Falta que quien administra el DNS agregue estos registros$(printf '\033[0m') (una sola vez):
+
+    Tipo    Nombre                           Valor
+    A       $DOMINIO      $SERVER_IP
+    CNAME   _acme-challenge.$DOMINIO      $DESTINO
+
+  En cPanel (Zone Editor) el nombre se escribe sin el dominio: "$ZONA_NOMBRE" y "_acme-challenge.$ZONA_NOMBRE".
+  TTL de 300 si se puede. Cuando estén, vuelve a correr este mismo comando.
+EOF
+        exit 0
+    fi
+    ok "CNAME: _acme-challenge.$DOMINIO -> $DESTINO"
+    [ "$PUBLICA" = "$SERVER_IP" ] || aviso "Sin el registro A nadie podrá abrir $DOMINIO; el certificado sí se puede sacar ya."
+    VALIDA_TLS="dns acmedns {
+			username {env.ACMEDNS_USERNAME}
+			password {env.ACMEDNS_PASSWORD}
+			subdomain {env.ACMEDNS_SUBDOMAIN}
+			server_url {env.ACMEDNS_SERVER_URL}
+		}"
+    VALIDA_ENV=(-e "ACMEDNS_USERNAME=$(valor ACMEDNS_USERNAME)" -e "ACMEDNS_PASSWORD=$(valor ACMEDNS_PASSWORD)" -e "ACMEDNS_SUBDOMAIN=$(valor ACMEDNS_SUBDOMAIN)" -e "ACMEDNS_SERVER_URL=$(valor ACMEDNS_SERVER_URL)")
+    VALIDA_TEXTO="acme-dns"
+else
+    falla "--metodo: \"$METODO\" no existe; usa cloudflare o acme-dns."
+fi
 
 paso "Configuración"
 poner DOMAIN "$DOMINIO"
-poner CF_API_TOKEN "$TOKEN"
+poner DOMAIN_DNS "$METODO"
+[ "$METODO" = "cloudflare" ] && poner CF_API_TOKEN "$TOKEN"
 poner CADDY_IMAGE "$IMAGEN"
 if [ -n "$WSL" ]; then
     # En WSL el 443 de Windows se reenvía al HTTPS de la Bitácora, para que la dirección no lleve puerto.
@@ -227,23 +294,23 @@ if [ -n "$WSL" ]; then
 elif [ -n "$PUERTO" ]; then
     aviso "--puerto sólo aplica en WSL; aquí la app sigue en el puerto $HTTPS_PORT."
 fi
-ok "Guardado en .env (el token queda ahí, con permisos 600: Caddy lo usa para renovar)"
+ok "Guardado en .env (las credenciales quedan ahí, con permisos 600: Caddy las usa para renovar)"
 chmod 600 .env
 
-if ! docker image inspect "$IMAGEN" >/dev/null 2>&1; then
-    echo "    Construyendo Caddy con el módulo de Cloudflare (la primera vez tarda uno o dos minutos)…"
+if ! docker run --rm "$IMAGEN" caddy list-modules 2>/dev/null | grep -q "dns.providers.$([ "$METODO" = cloudflare ] && echo cloudflare || echo acmedns)"; then
+    echo "    Construyendo Caddy con los módulos de DNS (la primera vez tarda uno o dos minutos)…"
     docker build -q -t "$IMAGEN" deploy/caddy >/dev/null || falla "No se pudo construir la imagen de Caddy."
 fi
-ok "Imagen de Caddy con DNS de Cloudflare lista"
+ok "Imagen de Caddy con validación por $VALIDA_TEXTO lista"
 
 mkdir -p caddy.d
 TEMPORAL="$(mktemp)"
 cat > "$TEMPORAL" <<EOF
 # Generado por deploy/dominio.sh — no se sube a git. Para quitarlo: ./deploy/dominio.sh --quitar
-# Certificado de Let's Encrypt validado por DNS en Cloudflare: no necesita abrir nada a internet.
+# Certificado de Let's Encrypt validado por DNS ($VALIDA_TEXTO): no necesita abrir nada a internet.
 (certificado_dominio) {
 	tls {
-		dns cloudflare {env.CF_API_TOKEN}
+		$VALIDA_TLS
 		resolvers 1.1.1.1 1.0.0.1
 	}
 }
@@ -264,7 +331,7 @@ https://$DOMINIO:8444 {
 }
 EOF
 # Se valida antes de tocar el Caddy que está corriendo.
-if ! VALIDACION="$(docker run --rm -e "SERVER_IP=$SERVER_IP" -e "HTTPS_PORT=$HTTPS_PORT" -e "CF_API_TOKEN=$TOKEN" \
+if ! VALIDACION="$(docker run --rm -e "SERVER_IP=$SERVER_IP" -e "HTTPS_PORT=$HTTPS_PORT" "${VALIDA_ENV[@]}" \
         -v "$DIR/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$TEMPORAL:/etc/caddy/sites/dominio.caddy:ro" \
         "$IMAGEN" caddy validate --config /etc/caddy/Caddyfile 2>&1)"; then
     rm -f "$TEMPORAL"

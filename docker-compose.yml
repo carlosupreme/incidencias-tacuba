@@ -53,6 +53,10 @@ services:
       HTTPS_PORT: ${HTTPS_PORT:-443}
       # Sólo con dominio: para validar el certificado por DNS y renovarlo.
       CF_API_TOKEN: ${CF_API_TOKEN:-}
+      ACMEDNS_USERNAME: ${ACMEDNS_USERNAME:-}
+      ACMEDNS_PASSWORD: ${ACMEDNS_PASSWORD:-}
+      ACMEDNS_SUBDOMAIN: ${ACMEDNS_SUBDOMAIN:-}
+      ACMEDNS_SERVER_URL: ${ACMEDNS_SERVER_URL:-}
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"

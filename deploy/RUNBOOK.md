@@ -226,7 +226,19 @@ Con un dominio (por ejemplo `bitacora.tuempresa.com`), los teléfonos y computad
 
 El certificado es de Let's Encrypt, validado por DNS en Cloudflare. Así no se usa el puerto 80, que puede ser de otra app.
 
-**Antes (desde cualquier lugar, una sola vez):**
+**Si el DNS no está en Cloudflare** (por ejemplo, en el cPanel del hosting de la página web), no hay que mover nada. Corre el script sin token:
+
+```bash
+./deploy/dominio.sh --dominio bitacora.tuempresa.com
+```
+
+La primera vez se registra en un servicio llamado acme-dns y te dice los dos registros que debe agregar quien administra el DNS:
+- Un **A** del nombre hacia la IP del servidor.
+- Un **CNAME** de `_acme-challenge.` hacia el valor que da el script.
+
+Cuando estén, se vuelve a correr el mismo comando y saca el certificado. Las renovaciones son automáticas y no hay que volver a pedir nada.
+
+**Con Cloudflare, antes (desde cualquier lugar, una sola vez):**
 
 1. El DNS del dominio debe estar en Cloudflare (el plan gratis basta). Si hoy está en otro proveedor, agrega el dominio en Cloudflare y cambia los nameservers donde lo compraste.
 2. Crea un token: Cloudflare, My Profile, API Tokens, Create Token, plantilla **Edit zone DNS**. En permisos agrega también **Zone, Zone, Read**. En *Zone Resources* elige solo tu dominio.
