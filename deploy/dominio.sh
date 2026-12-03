@@ -269,11 +269,12 @@ EOF
     fi
     ok "CNAME: _acme-challenge.$DOMINIO -> $DESTINO"
     [ "$PUBLICA" = "$SERVER_IP" ] || aviso "Sin el registro A nadie podrá abrir $DOMINIO; el certificado sí se puede sacar ya."
+    # {$VAR} se sustituye al leer la configuración; este módulo no entiende {env.VAR}.
     VALIDA_TLS="dns acmedns {
-			username {env.ACMEDNS_USERNAME}
-			password {env.ACMEDNS_PASSWORD}
-			subdomain {env.ACMEDNS_SUBDOMAIN}
-			server_url {env.ACMEDNS_SERVER_URL}
+			username {\$ACMEDNS_USERNAME}
+			password {\$ACMEDNS_PASSWORD}
+			subdomain {\$ACMEDNS_SUBDOMAIN}
+			server_url {\$ACMEDNS_SERVER_URL}
 		}"
     VALIDA_ENV=(-e "ACMEDNS_USERNAME=$(valor ACMEDNS_USERNAME)" -e "ACMEDNS_PASSWORD=$(valor ACMEDNS_PASSWORD)" -e "ACMEDNS_SUBDOMAIN=$(valor ACMEDNS_SUBDOMAIN)" -e "ACMEDNS_SERVER_URL=$(valor ACMEDNS_SERVER_URL)")
     VALIDA_TEXTO="acme-dns"
