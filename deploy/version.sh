@@ -9,9 +9,9 @@
 # (.github/workflows/version.yml). Sirve a mano si Actions está apagado.
 #
 # Qué número sube:
-#   - [mayor] en algún mensaje            → 2.0.0   (cambio grande o que rompe algo)
-#   - [menor] en algún mensaje            → 1.3.0
-#   - [parche] en algún mensaje           → 1.2.1
+#   - [mayor] en el título de algún commit   → 2.0.0   (cambio grande o que rompe algo)
+#   - [menor] en el título de algún commit   → 1.3.0
+#   - [parche] en el título de algún commit  → 1.2.1
 #   - sin marca: si TODOS los commits empiezan con "Corrige", "Arregla" o "Fix" es
 #     parche; si no, menor (casi todo push trae algo nuevo).
 #
@@ -54,7 +54,8 @@ for registro in salida.split("\x1e"):
 if not commits:
     sys.exit(0)
 
-texto = " ".join(t + " " + c for t, c in commits).lower()
+# Las marcas sólo cuentan en el título: en el cuerpo pueden aparecer como texto normal.
+texto = " ".join(t for t, _ in commits).lower()
 mayor, menor, parche = (int(n) for n in re.findall(r"\d+", ultima)[:3])
 if not hay_ultima:
     nueva = (mayor, menor, parche)  # la primera es v1.0.0
