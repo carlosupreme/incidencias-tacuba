@@ -8,6 +8,7 @@ import type { Notice } from "../types.ts";
 import { useOfflinePrefetch } from "../offline/prefetch.ts";
 import { AreaOptions } from "./AreaGate.tsx";
 import { OfflineBar, useOfflineSync } from "./Offline.tsx";
+import { WhatsNew } from "./Releases.tsx";
 import { Empty, Icon, Modal, dismiss } from "./ui.tsx";
 
 function Bell() {
@@ -115,6 +116,7 @@ export function Layout() {
                 <NavLink to="/cuenta" className="solo-movil"><Icon name="cuenta" /><span>{admin ? "Más" : "Cuenta"}</span></NavLink>
             </nav>
             <main className="contenido"><OfflineBar /><Outlet /></main>
+            {admin && <WhatsNew />}
         </div>
     );
 }

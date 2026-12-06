@@ -13,6 +13,9 @@ import { HttpError } from "../errors.ts";
 export const systemRouter = Router();
 systemRouter.use(requireSuperAdmin);
 
+/** La versión instalada y sus notas: la ve cualquier usuario (Novedades, Mi cuenta). */
+export const releaseRouter = Router();
+
 const folder = () => path.join(config.dataDir, "actualizacion");
 // El actualizador deja su latido cada minuto; tres sin noticias es que no está.
 const ALIVE_MS = 3 * 60_000;
@@ -25,6 +28,29 @@ function readJson(file: string): any {
     } catch {
         return null;
     }
+}
+
+export interface Release {
+    name: string;
+    date: string;
+    notes: string;
+    installed: boolean;
+}
+
+/** Versiones (etiquetas vX.Y.Z de GitHub) que anotó el actualizador, la más reciente primero. */
+export function readReleases(state: any): Release[] {
+    if (!Array.isArray(state?.versiones)) return [];
+    return state.versiones
+        .filter((v: any) => typeof v?.nombre === "string")
+        .map((v: any) => ({ name: v.nombre, date: String(v.fecha ?? ""), notes: String(v.notas ?? ""), installed: Boolean(v.instalada) }));
+}
+
+/** Los títulos de las notas ("- **Título**"), para avisos cortos. */
+export const noteTitles = (notes: string) =>
+    notes.split("\n").map((line) => /^- \*\*(.+)\*\*\s*$/.exec(line)?.[1]).filter((title): title is string => Boolean(title));
+
+export function readUpdateState(): any {
+    return readJson("estado.json");
 }
 
 function snapshot() {
@@ -44,6 +70,7 @@ function snapshot() {
         pending: Array.isArray(state?.pendientes) ? state.pendientes : [],
         pendingTotal: Number(state?.pendientesTotal ?? 0),
         update: state?.actualizacion ?? null,
+        releases: readReleases(state),
     };
 }
 
@@ -60,6 +87,14 @@ function ask(action: "aplicar" | "revisar", by: string) {
     fs.writeFileSync(`${file}.tmp`, JSON.stringify({ accion: action, por: by, en: new Date().toISOString() }));
     fs.renameSync(`${file}.tmp`, file);
 }
+
+releaseRouter.get("/", (_req, res) => {
+    const state = readJson("estado.json");
+    const version = state?.version;
+    if (!version?.nombre) return void res.json(null);
+    const release = readReleases(state).find((item) => item.name === version.nombre);
+    res.json({ name: version.nombre, extra: Number(version.adicionales ?? 0), commit: version.commit ?? null, date: release?.date ?? null, notes: release?.notes ?? "" });
+});
 
 systemRouter.get("/", (_req, res) => {
     res.json(snapshot());

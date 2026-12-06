@@ -1,0 +1,36 @@
+# Cada push a main es una versión: etiqueta anotada vX.Y.Z con las notas de sus
+# commits, y un Release en GitHub. El servidor lee esas etiquetas al buscar
+# actualizaciones y las muestra en Configuración > Sistema.
+# La lógica está en deploy/version.sh (también se puede correr a mano).
+name: Versión
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+# Dos pushes seguidos no compiten por el mismo número.
+concurrency:
+  group: version
+  cancel-in-progress: false
+
+jobs:
+  version:
+    # Sólo el repositorio oficial numera versiones; las copias reciben las etiquetas de ahí.
+    if: github.repository == 'sistemaTacuba/Tacuba-incidencias'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Numerar y publicar la versión
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DESDE: ${{ github.event.before }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          ./deploy/version.sh --publicar

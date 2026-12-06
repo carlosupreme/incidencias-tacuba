@@ -761,3 +761,35 @@ test("sin conexión: cada registro se aplica una sola vez y si la tarea cambió 
     assert.equal((await lavSup("POST", "/sync", { ops: [] })).status, 400);
     assert.equal((await tinSup("POST", "/sync", { ops: [complete] })).body.results[0].status, "other-user");
 });
+
+test("versiones: el aviso dice el número y sus novedades, y cualquiera ve la versión instalada", async () => {
+    const { checkUpdateNews } = await import("../src/updates.ts");
+    const folder = path.join(process.env.DATA_DIR!, "actualizacion");
+    fs.mkdirSync(folder, { recursive: true });
+    const write = (state: object) => fs.writeFileSync(path.join(folder, "estado.json"), JSON.stringify(state));
+    const notes = "- **Modo sin conexión**\n    - Detalle técnico\n- **Corrige la hoja del teléfono**";
+    const versiones = [
+        { nombre: "v1.2.0", fecha: "2026-12-06T10:00:00Z", notas: notes, instalada: false },
+        { nombre: "v1.1.0", fecha: "2026-12-01T10:00:00Z", notas: "- **Visor de fotos**", instalada: true },
+    ];
+    write({ version: { commit: "aaa1111", mensaje: "x", nombre: "v1.1.0", adicionales: 0 }, versiones, pendientesTotal: 1, pendientes: [{ commit: "ddd4444", mensaje: "Modo sin conexión" }] });
+    checkUpdateNews();
+    const available = (await superAdmin("GET", "/notifications")).body.items.find((n: any) => n.title === "Versión v1.2.0 disponible");
+    assert.ok(available, "el aviso lleva el número de versión");
+    assert.equal(available.body, "• Modo sin conexión\n• Corrige la hoja del teléfono", "sólo los títulos, sin el detalle técnico");
+
+    const system = (await superAdmin("GET", "/system")).body;
+    assert.deepEqual(system.releases.map((r: any) => [r.name, r.installed]), [["v1.2.0", false], ["v1.1.0", true]]);
+    assert.equal((await lavSup("GET", "/system")).status, 403);
+    assert.deepEqual((await lavSup("GET", "/release")).body, { name: "v1.1.0", extra: 0, commit: "aaa1111", date: "2026-12-01T10:00:00Z", notes: "- **Visor de fotos**" });
+
+    // Se instaló: el aviso dice a qué versión y qué trae.
+    versiones[0]!.instalada = true;
+    write({ version: { commit: "ddd4444", mensaje: "x", nombre: "v1.2.0", adicionales: 0 }, versiones, pendientesTotal: 0, pendientes: [],
+        actualizacion: { estado: "listo", detalle: "Actualizada de la versión v1.1.0 a la v1.2.0.", fin: "2026-12-06T11:00:00Z" } });
+    checkUpdateNews();
+    const done = (await superAdmin("GET", "/notifications")).body.items.find((n: any) => n.title === "La Bitácora se actualizó a la versión v1.2.0");
+    assert.ok(done);
+    assert.match(done.body, /Novedades:\n• Modo sin conexión/);
+    fs.rmSync(folder, { recursive: true });
+});

@@ -842,3 +842,13 @@ input[role="switch"]:disabled { opacity: 0.4; cursor: default; }
 /* Sin conexión / registros por enviar, arriba del contenido. */
 .barra-red { display: grid; gap: 0.5rem; margin-bottom: 1rem; }
 .barra-red .fila.entre > span { flex: 1 1 16rem; }
+
+/* Versiones y novedades (Configuración > Sistema, ventana de novedades). */
+.version-grande { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; margin-bottom: 0.25rem; }
+.notas-version { font-size: 0.9375rem; }
+.notas-version ul { margin: 0.25rem 0; padding-left: 1.25rem; }
+.notas-version li + li { margin-top: 0.375rem; }
+.notas-version li ul { color: var(--label-2); font-size: 0.875rem; }
+.notas-version li ul li + li { margin-top: 0.125rem; }
+.notas-version p { margin: 0; }
+details > .notas-version { margin-top: 0.5rem; }

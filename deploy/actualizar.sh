@@ -69,7 +69,51 @@ for line in sys.stdin.read().splitlines():
         rows.append({"commit": parts[0], "fecha": parts[1], "autor": parts[2], "mensaje": parts[3]})
 print(json.dumps(rows, ensure_ascii=False))'
 }
-version_actual() { commits HEAD 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps(d[0] if d else None, ensure_ascii=False))'; }
+# El commit instalado y su número de versión (vX.Y.Z; con "+N" si trae N commits después de la etiqueta).
+version_actual() {
+    local nombre
+    nombre="$(git describe --tags --match 'v[0-9]*' HEAD 2>/dev/null || true)"
+    commits HEAD 1 | python3 -c '
+import json, re, sys
+d = json.load(sys.stdin)
+v = d[0] if d else None
+m = re.match(r"^(v\d+\.\d+\.\d+)(?:-(\d+)-g[0-9a-f]+)?$", sys.argv[1])
+if v is not None and m:
+    v["nombre"] = m.group(1)
+    v["adicionales"] = int(m.group(2) or 0)
+print(json.dumps(v, ensure_ascii=False))' "$nombre"
+}
+
+# Historial de versiones (etiquetas vX.Y.Z de GitHub, las de deploy/version.sh) con sus notas,
+# y si ya están instaladas. Lo más reciente primero.
+versiones() {
+    python3 - "origin/$RAMA" <<'PY2'
+import json, subprocess, sys
+def git(*args):
+    return subprocess.run(["git", *args], capture_output=True, text=True)
+salida = git("for-each-ref", "--merged", sys.argv[1], "--sort=-v:refname", "--count=30",
+             "--format=%(refname:short)%1f%(creatordate:iso-strict)%1f%(contents)%00", "refs/tags/v*").stdout
+lista = []
+for registro in salida.split("\0"):
+    partes = registro.strip("\n").split("\x1f")
+    if len(partes) != 3:
+        continue
+    nombre, fecha, contenido = partes
+    # El primer renglón es "Bitácora vX.Y.Z"; lo demás son las notas.
+    notas = contenido.split("\n", 1)[1].strip() if "\n" in contenido else ""
+    instalada = git("merge-base", "--is-ancestor", nombre, "HEAD").returncode == 0
+    lista.append({"nombre": nombre, "fecha": fecha, "notas": notas, "instalada": instalada})
+print(json.dumps(lista, ensure_ascii=False))
+PY2
+}
+# "v1.2.0", "v1.2.0+3 (abc1234)" o, sin versiones todavía, el commit corto.
+nombre_de() {
+    local d
+    d="$(git describe --tags --match 'v[0-9]*' "$1" 2>/dev/null || true)"
+    if [[ "$d" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)-g ]]; then echo "${BASH_REMATCH[1]}+${BASH_REMATCH[2]} (${1:0:7})"
+    elif [ -n "$d" ]; then echo "$d"
+    else echo "${1:0:7}"; fi
+}
 registro_reciente() { tail -n 40 "$REGISTRO" 2>/dev/null | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().splitlines(), ensure_ascii=False))'; }
 
 RAMA="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
@@ -77,14 +121,15 @@ REPO="$(git remote get-url origin 2>/dev/null | sed -E 's#://[^/@]+@#://#' || ec
 
 revisar() {
     local error pendientes total
-    if ! error="$(git fetch --quiet origin "$RAMA" 2>&1)"; then
+    # --tags: también las versiones (etiquetas) y sus notas.
+    if ! error="$(git fetch --quiet --tags --force origin "$RAMA" 2>&1)"; then
         log "No se pudo consultar GitHub: $error"
         guardar revisado="\"$(ahora)\"" revisionError="$(json "No se pudo consultar GitHub: $(echo "$error" | tail -1)")"
         return 1
     fi
     pendientes="$(commits "HEAD..origin/$RAMA" 30)"
     total="$(git rev-list --count "HEAD..origin/$RAMA" 2>/dev/null || echo 0)"
-    guardar repo="$(json "$REPO")" rama="$(json "$RAMA")" version="$(version_actual)" \
+    guardar repo="$(json "$REPO")" rama="$(json "$RAMA")" version="$(version_actual)" versiones="$(versiones)" \
         pendientes="$pendientes" pendientesTotal="$total" revisado="\"$(ahora)\"" revisionError=null
 }
 
@@ -133,7 +178,7 @@ aplicar() {
     guardar actualizacion="{}" actualizacion.estado='"en_curso"' actualizacion.inicio="\"$(ahora)\"" \
         actualizacion.por="$(json "${POR:-desde el servidor}")" actualizacion.desde="$(json "${antes:0:7}")" actualizacion.fin=null actualizacion.detalle=null
     paso "Descargando los cambios de GitHub"
-    if ! git fetch --quiet origin "$RAMA" >> "$REGISTRO" 2>&1; then termina fallo "No se pudo consultar GitHub. No se cambió nada."; return 1; fi
+    if ! git fetch --quiet --tags --force origin "$RAMA" >> "$REGISTRO" 2>&1; then termina fallo "No se pudo consultar GitHub. No se cambió nada."; return 1; fi
     if ! git diff --quiet || ! git diff --cached --quiet; then
         termina fallo "En el servidor hay archivos modificados a mano ($(git diff --name-only | head -5 | tr '\n' ' ')). No se cambió nada; súbelos a GitHub o descártalos."
         return 1
@@ -161,7 +206,7 @@ aplicar() {
             cp deploy/windows/bitacora-red.ps1 /mnt/c/ProgramData/Bitacora/ 2>/dev/null || true
         fi
         docker image prune -f >/dev/null 2>&1 || true
-        termina listo "Actualizada de ${antes:0:7} a ${despues:0:7}."
+        termina listo "Actualizada de la versión $(nombre_de "$antes") a la $(nombre_de "$despues")."
         return 0
     fi
 

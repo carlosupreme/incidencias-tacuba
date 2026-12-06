@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { api } from "../api.ts";
 import { logout as endSession } from "../App.tsx";
 import { useMyOps } from "../components/Offline.tsx";
+import { useInstalledRelease, versionLabel } from "../components/Releases.tsx";
 import { Confirm, Field, Icon, toast, toastError } from "../components/ui.tsx";
 import { useUser } from "../hooks.ts";
 import { disablePush, enablePush, pushState, type PushState } from "../push.ts";
@@ -53,6 +54,7 @@ export function Account() {
     };
 
     const pendingOps = useMyOps().length;
+    const { data: release } = useInstalledRelease();
     const [confirmLogout, setConfirmLogout] = useState(false);
     const logout = () => (pendingOps ? setConfirmLogout(true) : void endSession(client));
 
@@ -99,6 +101,8 @@ export function Account() {
                     <Field label="Contraseña nueva" hint="Al menos 6 caracteres."><input className="entrada" type="password" autoComplete="new-password" minLength={6} value={next} onChange={(event) => setNext(event.target.value)} required /></Field>
                     <div><button className="boton principal">Cambiar contraseña</button></div>
                 </form>
+
+                {release && <p className="chico suave">Bitácora de incidencias, versión {versionLabel({ nombre: release.name, adicionales: release.extra, commit: release.commit ?? "" })}.</p>}
             </div>
         </>
     );

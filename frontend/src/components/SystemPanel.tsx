@@ -4,6 +4,7 @@ import { api } from "../api.ts";
 import { fmtWhen, plural } from "../format.ts";
 import { useAction } from "../hooks.ts";
 import type { SystemStatus } from "../types.ts";
+import { ReleaseNotes, versionLabel } from "./Releases.tsx";
 import { Confirm, Loading, toast } from "./ui.tsx";
 
 const RESULT: Record<string, { label: string; tone: string }> = {
@@ -60,6 +61,8 @@ export function SystemPanel() {
     const last = data.update;
     const result = last?.estado ? RESULT[last.estado] : null;
     const checking = data.request?.action === "revisar";
+    const fresh = data.releases.filter((release) => !release.installed);
+    const installed = data.releases.filter((release) => release.installed);
 
     return (
         <div className="pila" style={{ maxWidth: "44rem" }}>
@@ -74,6 +77,7 @@ export function SystemPanel() {
                 <h2>Versión instalada</h2>
                 {data.version ? (
                     <div>
+                        {data.version.nombre && <div className="version-grande">{versionLabel(data.version)}</div>}
                         <strong>{data.version.mensaje}</strong>
                         <div className="chico suave">
                             {data.version.commit} · {fmtWhen(data.version.fecha)}{data.branch ? ` · rama ${data.branch}` : ""}
@@ -83,7 +87,7 @@ export function SystemPanel() {
                 {data.connected ? (
                     <p className="chico suave">
                         <span className="sello verde">Actualizador conectado</span>{" "}
-                        {data.checkedAt ? `Revisó GitHub ${fmtWhen(data.checkedAt).toLowerCase()}.` : ""}
+                        {data.checkedAt ? `Revisó GitHub ${fmtWhen(data.checkedAt).toLowerCase()}`.replace(/\.?$/, ".") : ""}
                     </p>
                 ) : (
                     <div className="aviso">
@@ -101,6 +105,16 @@ export function SystemPanel() {
                 <h2>Cambios disponibles</h2>
                 {data.pendingTotal === 0 ? (
                     <p className="suave">Está al día con GitHub.</p>
+                ) : fresh.length > 0 ? (
+                    // Con versiones publicadas: cada una con sus notas.
+                    <div className="pila">
+                        {fresh.map((release) => (
+                            <div key={release.name} className="pila junta">
+                                <div className="fila"><span className="sello">{release.name}</span><span className="chico suave">Publicada {fmtWhen(release.date).toLowerCase()}</span></div>
+                                <ReleaseNotes notes={release.notes} />
+                            </div>
+                        ))}
+                    </div>
                 ) : (
                     <>
                         <p>{plural(data.pendingTotal, "cambio nuevo", "cambios nuevos")} en GitHub{data.pendingTotal > data.pending.length ? `; estos son los ${data.pending.length} más recientes` : ""}:</p>
@@ -149,9 +163,23 @@ export function SystemPanel() {
                 </section>
             )}
 
+            {installed.length > 0 && (
+                <section className="panel pila">
+                    <h2>Historial de versiones</h2>
+                    {installed.map((release, index) => (
+                        <details key={release.name} open={index === 0}>
+                            <summary><strong>{release.name}</strong> <span className="chico suave">· {fmtWhen(release.date).toLowerCase()}</span></summary>
+                            <ReleaseNotes notes={release.notes} />
+                        </details>
+                    ))}
+                </section>
+            )}
+
             {confirming && (
                 <Confirm title="Actualizar la Bitácora" action="Actualizar" busy={update.isPending} onClose={() => setConfirming(false)} onConfirm={() => update.mutate(undefined)}>
-                    <p>Se instalan {plural(data.pendingTotal, "el cambio nuevo", "los cambios nuevos")} de GitHub y se reinicia la app.</p>
+                    <p>
+                        {fresh.length ? `Se instala la versión ${fresh[0]!.name}` : `Se instalan ${plural(data.pendingTotal, "el cambio nuevo", "los cambios nuevos")} de GitHub`} y se reinicia la app.
+                    </p>
                     <p>Tarda de 2 a 5 minutos. Quien la esté usando verá que deja de responder un momento. Si la versión nueva no arranca, el servidor regresa solo a la anterior.</p>
                 </Confirm>
             )}

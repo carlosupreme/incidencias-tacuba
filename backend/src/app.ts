@@ -17,7 +17,7 @@ import { reportsRouter } from "./routes/reports.ts";
 import { requestsRouter } from "./routes/requests.ts";
 import { statsRouter } from "./routes/stats.ts";
 import { subjectsRouter } from "./routes/subjects.ts";
-import { systemRouter } from "./routes/system.ts";
+import { releaseRouter, systemRouter } from "./routes/system.ts";
 import { tasksRouter } from "./routes/tasks.ts";
 import { usersRouter } from "./routes/users.ts";
 import { webhookRouter, whatsappRouter } from "./routes/whatsapp.ts";
@@ -61,6 +61,7 @@ export function createApp() {
     api.use("/areas", areasRouter);
     api.use("/whatsapp", whatsappRouter);
     api.use("/system", systemRouter);
+    api.use("/release", releaseRouter);
     api.use("/media", mediaRouter);
     api.use("/notifications", notificationsRouter);
     api.use("/sync", syncRouter);

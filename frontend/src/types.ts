@@ -316,7 +316,19 @@ export interface WhatsAppStatus {
     lastMessageAt: string | null;
 }
 
-export interface SystemCommit { commit: string; fecha: string; autor?: string; mensaje: string }
+export interface SystemCommit {
+    commit: string;
+    fecha: string;
+    autor?: string;
+    mensaje: string;
+    /** Versión (etiqueta vX.Y.Z) y cuántos commits trae después de ella. */
+    nombre?: string;
+    adicionales?: number;
+}
+/** Una versión publicada (etiqueta de GitHub) con sus notas en Markdown. */
+export interface Release { name: string; date: string; notes: string; installed: boolean }
+/** La versión instalada, para cualquier usuario. */
+export interface InstalledRelease { name: string; extra: number; commit: string | null; date: string | null; notes: string }
 /** Actualizaciones desde GitHub (deploy/actualizar.sh en el servidor). */
 export interface SystemStatus {
     connected: boolean;
@@ -329,6 +341,7 @@ export interface SystemStatus {
     checkError: string | null;
     pending: SystemCommit[];
     pendingTotal: number;
+    releases: Release[];
     update: {
         estado?: "en_curso" | "listo" | "revertido" | "fallo";
         paso?: string | null;
