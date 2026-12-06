@@ -3,11 +3,12 @@ import {
     PencilLine, Play, Plus, RotateCw, Scale, Settings, Sparkles, SquarePen, Trash2, X,
     type LucideIcon,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Toaster, toast as notify } from "sonner";
 import { Drawer } from "vaul";
 import { fold } from "../format.ts";
+import { isReachable, subscribeNetwork } from "../offline/network.ts";
 import type { Named, Priority } from "../types.ts";
 
 // --- Iconos (Lucide: trazo uniforme, heredan el color del texto) ---
@@ -183,18 +184,32 @@ interface ModalProps { title: string; onClose: () => void; children: ReactNode; 
 function Sheet({ title, onClose, children, footer }: ModalProps) {
     const [open, setOpen] = useState(false);
     const after = useRef(onClose);
+    const finished = useRef(false);
+    const finish = () => {
+        if (finished.current) return;
+        finished.current = true;
+        after.current();
+    };
+    // Vaul sólo llama onAnimationEnd cuando la persona cierra la hoja (arrastrar, tocar fuera), no
+    // cuando la cerramos desde aquí (al guardar, la X). Sin esto, quien abrió la hoja nunca se entera
+    // de que se cerró y la siguiente ya no abre. Se espera lo que dura su animación (0.5 s).
+    const close = (then: () => void = onClose) => {
+        after.current = then;
+        setOpen(false);
+        setTimeout(finish, 500);
+    };
     useEffect(() => setOpen(true), []);
-    useCloser((then) => { after.current = then; setOpen(false); });
+    useCloser(close);
 
     return (
-        <Drawer.Root open={open} onOpenChange={(next) => { if (!next) setOpen(false); }} onAnimationEnd={(isOpen) => { if (!isOpen) after.current(); }}>
+        <Drawer.Root open={open} onOpenChange={(next) => { if (!next) close(); }} onAnimationEnd={(isOpen) => { if (!isOpen) finish(); }}>
             <Drawer.Portal>
                 <Drawer.Overlay className="velo" />
                 <Drawer.Content className="hoja" aria-describedby={undefined}>
                     <div className="asa" aria-hidden="true" />
                     <header>
                         <Drawer.Title asChild><h2>{title}</h2></Drawer.Title>
-                        <button className="cerrar" type="button" onClick={() => setOpen(false)} aria-label="Cerrar"><Icon name="cerrar" /></button>
+                        <button className="cerrar" type="button" onClick={() => close()} aria-label="Cerrar"><Icon name="cerrar" /></button>
                     </header>
                     <div className="cuerpo">{children}</div>
                     {footer && <footer>{footer}</footer>}
@@ -283,4 +298,9 @@ export const Empty = ({ title, children }: { title: string; children?: ReactNode
     <div className="vacio"><strong>{title}</strong>{children}</div>
 );
 
-export const Loading = () => <div className="vacio" aria-busy="true">Cargando…</div>;
+/** Sin red, lo que no se descargó antes no va a llegar: se dice en vez de girar para siempre. */
+export function Loading() {
+    const online = useSyncExternalStore(subscribeNetwork, isReachable);
+    if (!online) return <div className="vacio"><strong>Sin conexión</strong>Esto no se había descargado en el teléfono. Aparecerá al volver la red.</div>;
+    return <div className="vacio" aria-busy="true">Cargando…</div>;
+}

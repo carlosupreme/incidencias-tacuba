@@ -1,23 +1,43 @@
 import { useState } from "react";
 import { api } from "../api.ts";
 import { fmtDay, localDate } from "../format.ts";
-import { useAction, useCatalogs, useSettings } from "../hooks.ts";
-import type { Task, TaskField } from "../types.ts";
+import { useAction, useCatalogs, useSettings, useUser } from "../hooks.ts";
+import { submitOp, type SubmitResult } from "../offline/sync.ts";
+import type { Task, TaskField, User } from "../types.ts";
 import { TaskDraftFields, newTaskDraft, readTaskDrafts, type TaskDraft } from "./IncidentForm.tsx";
 import { SubjectPicker } from "./SubjectPicker.tsx";
 import { Field, Icon, Modal, dismiss, toast } from "./ui.tsx";
 
 const REFRESH = [["tasks"], ["incidents"], ["requests"]];
 
+const QUEUED = "Guardado en el teléfono. Se enviará solo cuando haya conexión.";
+
+/**
+ * Lo que captura el supervisor pasa por la cola del teléfono (funciona sin red);
+ * lo del admin va directo al servidor, como siempre.
+ */
+function send(user: User, task: Task, kind: "complete" | "appeal" | "correct", payload: object, direct: () => Promise<unknown>): Promise<SubmitResult> {
+    if (user.role !== "supervisor") return direct().then(() => "sent" as const);
+    return submitOp({ userId: user.id, areaId: task.area.id, kind, taskId: task.id, incidentId: task.incidentId, label: task.folioLabel, payload });
+}
+
 /** Lo único que captura la supervisora: a quién atendió y cuándo. */
 export function CompleteTaskModal({ task, onClose }: { task: Task; onClose: () => void }) {
     const [subjects, setSubjects] = useState<string[]>(task.subjectNames);
     const [doneDate, setDoneDate] = useState(task.doneDate ?? localDate());
     const [notes, setNotes] = useState(task.notes);
-    const complete = useAction(() => api.post(`/tasks/${task.id}/complete`, { subjectNames: subjects, doneDate, notes }), [...REFRESH, ["catalogs", "subjects"]], () => {
-        toast("Seguimiento registrado");
-        dismiss(onClose);
-    });
+    const user = useUser();
+    const complete = useAction(
+        () => {
+            const payload = { subjectNames: subjects, doneDate, notes };
+            return send(user, task, "complete", payload, () => api.post(`/tasks/${task.id}/complete`, payload));
+        },
+        [...REFRESH, ["catalogs", "subjects"]],
+        (result) => {
+            toast(result === "queued" ? QUEUED : "Seguimiento registrado");
+            dismiss(onClose);
+        },
+    );
 
     return (
         <Modal
@@ -104,8 +124,9 @@ export function TaskFormModal({ incidentId, task, onClose }: { incidentId: numbe
 /** Apelar: "esta tarea no es de mi supervisión". El admin decide si reasigna o rechaza. */
 export function AppealModal({ task, onClose }: { task: Task; onClose: () => void }) {
     const [reason, setReason] = useState("");
-    const appeal = useAction(() => api.post(`/tasks/${task.id}/appeal`, { reason }), REFRESH, () => {
-        toast("Apelación enviada al administrador");
+    const user = useUser();
+    const appeal = useAction(() => send(user, task, "appeal", { reason }, () => api.post(`/tasks/${task.id}/appeal`, { reason })), REFRESH, (result) => {
+        toast(result === "queued" ? QUEUED : "Apelación enviada al administrador");
         dismiss(onClose);
     });
     return (
@@ -139,8 +160,9 @@ const FIELDS: { value: TaskField; label: string; current: (task: Task) => string
 export function CorrectModal({ task, onClose }: { task: Task; onClose: () => void }) {
     const [field, setField] = useState<TaskField | null>(null);
     const [reason, setReason] = useState("");
-    const correct = useAction(() => api.post(`/tasks/${task.id}/correct`, { field, reason }), REFRESH, () => {
-        toast("Corrección enviada al administrador");
+    const user = useUser();
+    const correct = useAction(() => send(user, task, "correct", { field, reason }, () => api.post(`/tasks/${task.id}/correct`, { field, reason })), REFRESH, (result) => {
+        toast(result === "queued" ? QUEUED : "Corrección enviada al administrador");
         dismiss(onClose);
     });
     return (

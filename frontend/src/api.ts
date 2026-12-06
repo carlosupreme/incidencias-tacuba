@@ -1,4 +1,7 @@
 /** Cliente de la API. La sesión va en una cookie httpOnly: aquí no se guarda ningún token. */
+import { reportReachable } from "./offline/network.ts";
+
+export const OFFLINE_MESSAGE = "No hay conexión con el servidor. Revisa que estés en la red de la planta.";
 
 export class ApiError extends Error {
     readonly status: number;
@@ -26,10 +29,15 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
             credentials: "same-origin",
             headers: { ...areaHeaders(), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
             body: body === undefined ? undefined : JSON.stringify(body),
+            // Con Wi-Fi que no llega al servidor, fetch puede tardar minutos en rendirse. Las
+            // escrituras no se cortan: algunas esperan a la IA y un corte a medias confunde.
+            signal: method === "GET" ? AbortSignal.timeout(30_000) : undefined,
         });
     } catch {
-        throw new ApiError(0, "No hay conexión con el servidor. Revisa que estés en la red de la planta.");
+        reportReachable(false);
+        throw new ApiError(0, OFFLINE_MESSAGE);
     }
+    reportReachable(true);
     const data = await response.json().catch(() => null);
     if (!response.ok) {
         if (response.status === 401 && !path.startsWith("/auth/")) window.dispatchEvent(new Event("sesion-cerrada"));
@@ -58,7 +66,7 @@ export async function streamEvents<E>(path: string, body: unknown, onEvent: (eve
         });
     } catch (error) {
         if ((error as Error).name === "AbortError") return;
-        throw new ApiError(0, "No hay conexión con el servidor. Revisa que estés en la red de la planta.");
+        throw new ApiError(0, OFFLINE_MESSAGE);
     }
     if (!response.ok || !response.body) {
         const data = await response.json().catch(() => null);
@@ -97,7 +105,7 @@ export async function transcribeAudio(audio: Blob, signal: AbortSignal): Promise
         });
     } catch (error) {
         if ((error as Error).name === "AbortError") return null;
-        throw new ApiError(0, "No hay conexión con el servidor. Revisa que estés en la red de la planta.");
+        throw new ApiError(0, OFFLINE_MESSAGE);
     }
     const data = await response.json().catch(() => null);
     if (!response.ok) {

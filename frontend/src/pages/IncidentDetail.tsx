@@ -5,6 +5,7 @@ import { ApiError, api } from "../api.ts";
 import { IncidentFields, readIncident, type IncidentFormValue } from "../components/IncidentForm.tsx";
 import { Gallery, Thread } from "../components/Media.tsx";
 import { AppealModal, CompleteTaskModal, CorrectModal, TaskFormModal } from "../components/TaskDialogs.tsx";
+import { PendingBadge, PendingNote, usePendingOp } from "../components/Offline.tsx";
 import { RequestNote } from "./Tasks.tsx";
 import { Confirm, Empty, Field, Folio, Icon, Loading, Modal, PriorityBadge, StatusBadge, dismiss, names, toast } from "../components/ui.tsx";
 import { fmtDateTime, fmtDay, fmtDue, fmtWhen, toLocalInput } from "../format.ts";
@@ -43,6 +44,7 @@ function TaskRow({ task, incidentId, admin, mine, canWrite }: { task: Task; inci
     const remove = useAction(() => api.delete(`/tasks/${task.id}`), REFRESH, () => { toast("Tarea eliminada"); setDialog(null); });
     const due = fmtDue(task.dueDate);
     const done = task.status === "realizada";
+    const pending = usePendingOp(task);
 
     return (
         <li className="pila junta">
@@ -50,7 +52,9 @@ function TaskRow({ task, incidentId, admin, mine, canWrite }: { task: Task; inci
                 <strong>{task.actionType.name}</strong>
                 <span className="suave chico">{task.assignee.name}</span>
                 <span className="crece" />
-                {done
+                {pending
+                    ? <PendingBadge op={pending} />
+                    : done
                     ? <span className="sello verde">Realizada{task.doneDate ? ` el ${fmtDay(task.doneDate)}` : ""}</span>
                     : task.openRequest
                         ? <span className="sello ambar">{task.openRequest.kind === "appeal" ? "En apelación" : "En corrección"}</span>
@@ -60,7 +64,8 @@ function TaskRow({ task, incidentId, admin, mine, canWrite }: { task: Task; inci
             {done && <div className="chico"><strong>Se atendió a:</strong> {task.subjectNames.join(", ") || task.subjects || "sin registrar"}{task.notes ? `. ${task.notes}` : ""}</div>}
             {!done && task.subjects && <div className="chico suave">Sujetos anotados: {task.subjects}</div>}
             <RequestNote task={task} />
-            {canWrite && (
+            {pending && <PendingNote op={pending} />}
+            {canWrite && !pending && (
                 <div className="fila">
                     {task.status === "pendiente" && (admin || mine) && <button className="boton chico principal" type="button" onClick={() => setDialog("complete")}>Registrar seguimiento</button>}
                     {task.status === "pendiente" && mine && !admin && <button className="boton chico" type="button" onClick={() => setDialog("correct")}><Icon name="corregir" /> Corregir</button>}

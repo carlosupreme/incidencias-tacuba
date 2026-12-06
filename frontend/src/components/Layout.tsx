@@ -5,7 +5,9 @@ import { api } from "../api.ts";
 import { fmtWhen } from "../format.ts";
 import { useAction, useArea, useCatalogs, useLiveUpdates, useUser } from "../hooks.ts";
 import type { Notice } from "../types.ts";
+import { useOfflinePrefetch } from "../offline/prefetch.ts";
 import { AreaOptions } from "./AreaGate.tsx";
+import { OfflineBar, useOfflineSync } from "./Offline.tsx";
 import { Empty, Icon, Modal, dismiss } from "./ui.tsx";
 
 function Bell() {
@@ -77,6 +79,9 @@ export function Layout() {
     const user = useUser();
     const admin = user.role === "admin";
     useLiveUpdates();
+    useOfflineSync();
+    // Sólo el supervisor trabaja sin red: su teléfono descarga de antemano lo que va a necesitar.
+    useOfflinePrefetch(!admin);
 
     const { data: reports } = useQuery({ queryKey: ["reports", "count"], queryFn: () => api.get<{ pending: number }>("/reports/count"), enabled: admin, refetchInterval: 120_000 });
     const { data: requests } = useQuery({ queryKey: ["requests", "count"], queryFn: () => api.get<{ pending: number }>("/requests/count"), enabled: admin, refetchInterval: 120_000 });
@@ -109,7 +114,7 @@ export function Layout() {
                 <NavLink to="/cuenta" className="pie"><Icon name="cuenta" /><span>Mi cuenta</span></NavLink>
                 <NavLink to="/cuenta" className="solo-movil"><Icon name="cuenta" /><span>{admin ? "Más" : "Cuenta"}</span></NavLink>
             </nav>
-            <main className="contenido"><Outlet /></main>
+            <main className="contenido"><OfflineBar /><Outlet /></main>
         </div>
     );
 }

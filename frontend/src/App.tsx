@@ -17,6 +17,7 @@ import { Login } from "./pages/Login.tsx";
 import { NewIncident } from "./pages/NewIncident.tsx";
 import { StatsPage } from "./pages/Stats.tsx";
 import { Tasks } from "./pages/Tasks.tsx";
+import { persister } from "./offline/persist.ts";
 import { disablePush, pushState } from "./push.ts";
 import type { User } from "./types.ts";
 
@@ -29,12 +30,19 @@ export function dropUserData(client: QueryClient) {
     client.removeQueries({ predicate: (query) => query.queryKey[0] !== "me" });
 }
 
+/**
+ * Lo capturado sin red que no se ha enviado NO se borra: queda en el teléfono a
+ * nombre de esa persona y se envía cuando vuelva a entrar. Lo que sí se borra es
+ * la copia de tareas, incidencias y fotos, para que otra persona no la vea.
+ */
 export async function logout(client: QueryClient) {
     if ((await pushState().catch(() => "off")) === "on") await disablePush().catch(() => undefined);
     await api.post("/auth/logout").catch(() => undefined);
     setApiArea(null);
     dropUserData(client);
     client.setQueryData(["me"], null);
+    await persister.removeClient();
+    navigator.serviceWorker?.controller?.postMessage("borrar-datos");
 }
 
 export function App() {
@@ -42,7 +50,8 @@ export function App() {
     const me = useQuery({
         queryKey: ["me"],
         queryFn: () => api.get<User>("/auth/me").catch((error) => { if (error instanceof ApiError && error.status === 401) return null; throw error; }),
-        staleTime: Infinity,
+        // Se guarda en el teléfono para abrir sin red; con red se revisa de vez en cuando (áreas, rol).
+        staleTime: 5 * 60_000,
     });
 
     // Si la sesión vence a media jornada, cualquier petición nos regresa a la entrada.
@@ -53,7 +62,7 @@ export function App() {
     }, [client]);
 
     if (me.isPending) return <Loading />;
-    if (me.isError) {
+    if (me.isError && me.data === undefined) {
         return (
             <div className="entrar">
                 <form onSubmit={(event) => { event.preventDefault(); me.refetch(); }}>

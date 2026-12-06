@@ -177,4 +177,27 @@ Las pruebas simulan el webhook de Evolution y recorren el flujo completo con una
 - **Cancelar en lugar de borrar.** Una incidencia aprobada por error se cancela: conserva su folio y sale de indicadores y bandejas. Así el consecutivo no tiene huecos sin explicación.
 - **Historial.** Cada incidencia guarda quién la aprobó, editó, asignó y atendió.
 - **El webhook lleva un secreto en la URL.** Se genera solo la primera vez y se guarda en la base.
-- **Sin modo sin conexión.** La app instalada siempre lee del servidor; una copia vieja en el teléfono sólo confundiría.
+- **Sin conexión, sólo para lo del supervisor.** Hay zonas de la planta sin Wi-Fi. El teléfono del supervisor guarda sus tareas, el detalle de esas incidencias y sus fotos. Lo que captura sin red (seguimiento, apelación, corrección) se envía solo cuando vuelve la conexión. La bandeja, los indicadores y el asistente siguen necesitando al servidor. Detalles en [Sin conexión](#sin-conexión).
+
+## Sin conexión
+
+**Requisito:** entrar por `https://` (el dominio). Por `http://IP` el navegador no permite el service worker: la app no abre sin red, aunque lo capturado con la app ya abierta sí espera en la cola. En iPhone, además, hay que **agregar la app a la pantalla de inicio**: Safari borra los datos de los sitios no instalados que no se usan en 7 días.
+
+Cómo funciona:
+
+- **La app abre sin red.** El service worker (`frontend/src/sw.ts`, compilado con vite-plugin-pwa) guarda el HTML, JS, CSS e íconos al instalarse, y las fotos de los reportes que ya se vieron.
+- **Los datos.**
+  - **Qué se guarda:** TanStack Query guarda en IndexedDB la sesión, los catálogos, las tareas y el detalle de las incidencias (`frontend/src/offline/persist.ts`), hasta 7 días.
+  - **Descarga anticipada:** con red, el teléfono del supervisor descarga de antemano el detalle y hasta 6 fotos de sus incidencias pendientes (`offline/prefetch.ts`). Lo hace cuando el navegador está desocupado, y sin fotos en modo de ahorro de datos.
+- **La cola.**
+  - **Primero al teléfono:** lo que captura el supervisor se guarda en IndexedDB y luego se intenta enviar (`offline/outbox.ts`). Cada registro lleva un id generado en el teléfono.
+  - **Sin duplicados:** el servidor (`POST /api/sync`, tabla `sync_ops`) lo aplica una sola vez aunque llegue repetido.
+  - **Con red,** un error se contesta como siempre.
+  - **Sin red,** la tarjeta muestra "Realizada · por enviar".
+- **Cuándo se envía.**
+  - **Por eventos:** no hay un ciclo corriendo. Se envía al capturar, al volver la red, al regresar a la app y, en Android/Chrome, aunque la app esté cerrada (Background Sync).
+  - **Detectar la red:** se decide con el resultado real de las peticiones, no con `navigator.onLine`. Sólo mientras no hay red, y con la app a la vista, se pregunta a `/api/health` cada 5 s → 1 min. En iPhone se envía al abrir la app con red.
+- **Conflictos.** Si mientras no había red la tarea cambió (la reasignaron, la cancelaron, ya estaba realizada…), lo capturado no se aplica, pero tampoco se pierde:
+  - queda en el historial de la incidencia;
+  - se avisa al administrador del área y al supervisor.
+- **Al cerrar sesión** se borra la copia de tareas, incidencias y fotos. Lo que no se ha enviado se queda a nombre de esa persona y se envía cuando vuelva a entrar; nunca con otra cuenta.

@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../api.ts";
 import { logout as endSession } from "../App.tsx";
-import { Field, Icon, toast, toastError } from "../components/ui.tsx";
+import { useMyOps } from "../components/Offline.tsx";
+import { Confirm, Field, Icon, toast, toastError } from "../components/ui.tsx";
 import { useUser } from "../hooks.ts";
 import { disablePush, enablePush, pushState, type PushState } from "../push.ts";
 
@@ -51,7 +52,9 @@ export function Account() {
         }
     };
 
-    const logout = () => void endSession(client);
+    const pendingOps = useMyOps().length;
+    const [confirmLogout, setConfirmLogout] = useState(false);
+    const logout = () => (pendingOps ? setConfirmLogout(true) : void endSession(client));
 
     return (
         <>
@@ -62,6 +65,14 @@ export function Account() {
                 </div>
                 <button className="boton" type="button" onClick={logout}>Cerrar sesión</button>
             </div>
+            {confirmLogout && (
+                <Confirm title="Tienes registros sin enviar" action="Cerrar sesión" onClose={() => setConfirmLogout(false)} onConfirm={() => void endSession(client)}>
+                    <p>
+                        {pendingOps === 1 ? "Hay 1 registro capturado sin conexión que todavía no llega al servidor." : `Hay ${pendingOps} registros capturados sin conexión que todavía no llegan al servidor.`}{" "}
+                        No se pierden: se quedan en este teléfono y se envían cuando vuelvas a entrar con tu cuenta.
+                    </p>
+                </Confirm>
+            )}
 
             <div className="pila" style={{ maxWidth: "36rem" }}>
                 {user.role === "admin" && (

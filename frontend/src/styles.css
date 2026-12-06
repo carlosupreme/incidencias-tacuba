@@ -838,3 +838,7 @@ input[role="switch"]:disabled { opacity: 0.4; cursor: default; }
     :root { --sep: currentColor; --label-2: var(--label); }
     .panel, .tarea, .cifras > div { outline: 1px solid var(--sep); }
 }
+
+/* Sin conexión / registros por enviar, arriba del contenido. */
+.barra-red { display: grid; gap: 0.5rem; margin-bottom: 1rem; }
+.barra-red .fila.entre > span { flex: 1 1 16rem; }

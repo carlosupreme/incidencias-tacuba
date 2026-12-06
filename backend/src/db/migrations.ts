@@ -421,4 +421,23 @@ export const MIGRATIONS: (string | ((raw: DatabaseSync) => void))[] = [
     `,
     // 6. Los nombres que se reconocen en lo ya capturado como texto libre.
     backfillSubjects,
+    // 7. Lo que el supervisor capturó sin conexión y llegó después. El id lo genera
+    //    el teléfono: si la respuesta se pierde y lo reenvía, no se aplica dos veces.
+    //    Los conflictos (la tarea cambió mientras no había red) también se quedan aquí.
+    `
+    CREATE TABLE sync_ops (
+        id TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        area_id INTEGER NOT NULL REFERENCES areas(id),
+        kind TEXT NOT NULL CHECK (kind IN ('complete', 'appeal', 'correct')),
+        task_id INTEGER NOT NULL,
+        incident_id INTEGER,
+        payload TEXT NOT NULL,
+        recorded_at TEXT,
+        received_at TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('applied', 'conflict')),
+        message TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX sync_ops_received ON sync_ops(status, received_at);
+    `,
 ];

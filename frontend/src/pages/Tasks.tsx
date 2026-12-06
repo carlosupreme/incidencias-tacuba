@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, query } from "../api.ts";
+import { PendingBadge, PendingNote, usePendingOp } from "../components/Offline.tsx";
 import { AppealModal, CompleteTaskModal, CorrectModal } from "../components/TaskDialogs.tsx";
 import { Empty, Folio, Icon, Loading, PriorityBadge, names } from "../components/ui.tsx";
 import { fmtDay, fmtDue, fmtWhen } from "../format.ts";
@@ -38,7 +39,9 @@ export function TaskCard({ task, showAssignee, highlight, onComplete }: { task: 
     useEffect(() => { if (highlight) ref.current?.scrollIntoView({ block: "center" }); }, [highlight]);
 
     const mine = user.role === "supervisor" && task.assignee.id === user.id;
-    const open = task.status === "pendiente" && !isAll;
+    // Lo capturado sin red ya cuenta para la persona: no se vuelve a ofrecer.
+    const pending = usePendingOp(task);
+    const open = task.status === "pendiente" && !isAll && !pending;
 
     return (
         <article ref={ref} className={`tarea${task.status === "realizada" ? " realizada" : task.overdue ? " atrasada" : ""}`} style={highlight ? { outline: "3px solid var(--tint)" } : undefined}>
@@ -46,7 +49,9 @@ export function TaskCard({ task, showAssignee, highlight, onComplete }: { task: 
                 <Folio folio={task.folioLabel} to={`/incidencias/${task.incidentId}`} />
                 <strong>{task.actionType.name}</strong>
                 <span className="crece" />
-                {task.status === "realizada"
+                {pending
+                    ? <PendingBadge op={pending} />
+                    : task.status === "realizada"
                     ? <span className="sello verde">Realizada{task.doneDate ? ` el ${fmtDay(task.doneDate)}` : ""}</span>
                     : task.openRequest
                         ? <span className="sello ambar">{REVIEW_LABEL[task.openRequest.kind]}</span>
@@ -62,6 +67,7 @@ export function TaskCard({ task, showAssignee, highlight, onComplete }: { task: 
                 </div>
             </div>
             <RequestNote task={task} />
+            {pending && <PendingNote op={pending} />}
             {task.status === "realizada" && (
                 <p className="chico"><strong>Se atendió a:</strong> {task.subjectNames.join(", ") || task.subjects || "sin registrar"}{task.notes ? `. ${task.notes}` : ""}</p>
             )}

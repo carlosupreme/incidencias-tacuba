@@ -23,3 +23,10 @@ export function addDays(date: string, days: number): string {
 
 export const isDate = (s: unknown): s is string =>
     typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
+
+/** "5 dic, 10:12" en hora local, para los textos del historial. */
+export function localStamp(iso: string): string {
+    const d = new Date(iso);
+    const months = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+    return `${d.getDate()} ${months[d.getMonth()]}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}

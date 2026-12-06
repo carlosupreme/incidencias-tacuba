@@ -85,17 +85,21 @@ export class Db {
         return { changes: Number(result.changes), id: Number(result.lastInsertRowid) };
     }
 
-    /** Transacción. Anidada, se suma a la de afuera. */
+    /**
+     * Transacción. Anidada es un SAVEPOINT: si la de adentro falla, se deshace
+     * sólo lo suyo y la de afuera decide si sigue (así la sincronización puede
+     * registrar un conflicto en lugar de la acción que no se pudo aplicar).
+     */
     tx<T>(fn: () => T): T {
-        if (this.depth > 0) return fn();
-        this.raw.exec("BEGIN IMMEDIATE");
+        const savepoint = this.depth > 0 ? `sp${this.depth}` : null;
+        this.raw.exec(savepoint ? `SAVEPOINT ${savepoint}` : "BEGIN IMMEDIATE");
         this.depth++;
         try {
             const result = fn();
-            this.raw.exec("COMMIT");
+            this.raw.exec(savepoint ? `RELEASE ${savepoint}` : "COMMIT");
             return result;
         } catch (error) {
-            this.raw.exec("ROLLBACK");
+            this.raw.exec(savepoint ? `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}` : "ROLLBACK");
             throw error;
         } finally {
             this.depth--;

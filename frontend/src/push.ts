@@ -6,8 +6,11 @@ import { api } from "./api.ts";
  */
 export type PushState = "unsupported" | "insecure" | "denied" | "off" | "on";
 
+/** En desarrollo vite-plugin-pwa sirve el service worker como módulo, en otra ruta. */
 export const registerServiceWorker = () => {
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    if (!("serviceWorker" in navigator)) return;
+    const dev = import.meta.env.DEV;
+    navigator.serviceWorker.register(dev ? "/dev-sw.js?dev-sw" : "/sw.js", { type: dev ? "module" : "classic" }).catch(() => undefined);
 };
 
 export async function pushState(): Promise<PushState> {

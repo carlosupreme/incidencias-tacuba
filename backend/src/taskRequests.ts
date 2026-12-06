@@ -3,6 +3,7 @@ import { HttpError, badRequest, notFound } from "./errors.ts";
 import { assertTaskRefs, logEvent } from "./incidents.ts";
 import { notify, notifyAreaAdmins } from "./notifications.ts";
 import { areaLink, folioLabel, isInArea, type AreaScope } from "./scope.ts";
+import { type CaptureInfo, offlineNote } from "./taskActions.ts";
 import { addDays, isDate, localDate, nowIso } from "./time.ts";
 
 /**
@@ -41,7 +42,7 @@ const TASK_FACTS = `
            i.folio, a.code, i.status AS incident_status
     FROM tasks t JOIN incidents i ON i.id = t.incident_id JOIN areas a ON a.id = t.area_id`;
 
-export function createTaskRequest(scope: AreaScope, taskId: number, input: { kind: RequestKind; field?: TaskField | null; reason: string }): number {
+export function createTaskRequest(scope: AreaScope, taskId: number, input: { kind: RequestKind; field?: TaskField | null; reason: string }, capture?: CaptureInfo): number {
     const user = scope.user;
     const result = db.tx(() => {
         const task = db.get<TaskFacts>(`${TASK_FACTS} WHERE t.id = ? AND ${scope.on("t")}`, taskId);
@@ -76,7 +77,7 @@ export function createTaskRequest(scope: AreaScope, taskId: number, input: { kin
         logEvent(
             task.incident_id,
             user.id,
-            input.kind === "appeal" ? `Apeló una tarea: ${input.reason.slice(0, 160)}` : `Pidió corregir "${FIELD_LABELS[input.field!]}": ${input.reason.slice(0, 160)}`,
+            (input.kind === "appeal" ? `Apeló una tarea: ${input.reason.slice(0, 160)}` : `Pidió corregir "${FIELD_LABELS[input.field!]}": ${input.reason.slice(0, 160)}`) + offlineNote(capture),
         );
         return { id, task };
     });

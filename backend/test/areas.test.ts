@@ -691,3 +691,73 @@ test("avisa a los súper admins cuando hay cambios nuevos en GitHub y cuando ter
     assert.equal((await updates(superAdmin)).length, 3);
     fs.rmSync(folder, { recursive: true });
 });
+
+test("sin conexión: cada registro se aplica una sola vez y si la tarea cambió queda como conflicto", async () => {
+    const created = await lavAdmin("POST", "/incidents", {
+        description: "Sábana manchada",
+        reportedAt: nowIso(),
+        tasks: ["Capacitar a empaque", "Revisar planchado", "Revisar doblado"].map((topic) => ({ actionTypeId: ids.actLav, topic, assigneeId: ids.lavSup, dueDate: null })),
+    });
+    assert.equal(created.status, 201);
+    const incidentId = created.body.id;
+    const mine = (await lavSup("GET", "/tasks")).body.filter((t: any) => t.incidentId === incidentId);
+    const task = (topic: string) => mine.find((t: any) => t.topic === topic).id;
+    const [first, reassigned, third] = [task("Capacitar a empaque"), task("Revisar planchado"), task("Revisar doblado")];
+    const recordedAt = new Date(Date.now() - 3_600_000).toISOString();
+    const op = (id: string, kind: string, taskId: number, payload: object, extra: object = {}) =>
+        ({ id, userId: ids.lavSup, areaId: ids.lav, kind, taskId, incidentId, recordedAt, offline: true, payload, ...extra });
+    const sync = async (...ops: object[]) => {
+        const response = await lavSup("POST", "/sync", { ops });
+        assert.equal(response.status, 200);
+        return response.body.results as { id: string; status: string; message?: string }[];
+    };
+    const events = () => db.all<{ detail: string }>("SELECT detail FROM events WHERE incident_id = ? ORDER BY id", incidentId).map((e) => e.detail);
+    const conflicts = async (session: typeof lavSup) => (await session("GET", "/notifications")).body.items.filter((n: any) => n.kind === "sync-conflict");
+
+    // Se aplica, y si la respuesta se perdió y el teléfono lo reenvía, no se duplica.
+    const complete = op("op-aaaa-0001", "complete", first, { subjectNames: ["Yanet"], doneDate: addDays(localDate(), 1), notes: "" });
+    assert.deepEqual((await sync(complete))[0], { id: "op-aaaa-0001", status: "applied" });
+    assert.equal((await sync(complete))[0]!.status, "applied");
+    const done = db.get<{ status: string; done_date: string }>("SELECT status, done_date FROM tasks WHERE id = ?", first)!;
+    assert.equal(done.status, "realizada");
+    assert.equal(done.done_date, localDate(), "un reloj adelantado no hace que se pierda: la fecha se ajusta a hoy");
+    const applied = events().filter((e) => e.startsWith("Registró el seguimiento"));
+    assert.equal(applied.length, 1, "una sola vez aunque llegue dos veces");
+    assert.match(applied[0]!, /capturado sin conexión el /);
+
+    // Mientras no había red el admin la reasignó: no se aplica, pero no se pierde.
+    assert.equal((await lavAdmin("PATCH", `/tasks/${reassigned}`, { actionTypeId: ids.actLav, topic: "Revisar planchado", assigneeId: ids.lavSup2, dueDate: null })).status, 200);
+    const late = op("op-aaaa-0002", "complete", reassigned, { subjectNames: ["Rosa", "Equipo de planchado"], doneDate: localDate(), notes: "Se platicó con ellas" });
+    const [conflict] = await sync(late);
+    assert.equal(conflict!.status, "conflict");
+    assert.equal(conflict!.message, "Esta tarea está asignada a otra persona");
+    assert.equal(db.get<{ status: string }>("SELECT status FROM tasks WHERE id = ?", reassigned)!.status, "pendiente", "no se cambia lo que decidió el admin");
+    assert.equal(db.get<{ total: number }>("SELECT COUNT(*) AS total FROM task_subjects WHERE task_id = ?", reassigned)!.total, 0, "la acción se deshizo completa");
+    const history = events().find((e) => e.includes("que no se aplicó"));
+    assert.ok(history, "queda en el historial");
+    assert.match(history!, /Rosa, Equipo de planchado/);
+    assert.match(history!, /Se platicó con ellas/);
+    assert.equal((await conflicts(lavAdmin)).length, 1, "se avisa al admin");
+    assert.equal((await conflicts(lavSup)).length, 1, "y al supervisor");
+    assert.equal((await sync(late))[0]!.status, "conflict", "al reenviarlo contesta lo mismo");
+    assert.equal((await conflicts(lavAdmin)).length, 1, "sin avisar dos veces");
+
+    // Una apelación capturada sin red sobre una tarea que ya se cerró también queda registrada.
+    assert.equal((await sync(op("op-aaaa-0003", "appeal", first, { reason: "No es de mi turno" })))[0]!.status, "conflict");
+
+    // Con red, un error se contesta como siempre para que la persona lo corrija, y no se guarda.
+    const online = await sync(op("op-aaaa-0004", "appeal", first, { reason: "No es de mi turno" }, { offline: false }));
+    assert.deepEqual(online[0], { id: "op-aaaa-0004", status: "invalid", message: "Esta tarea ya está realizada" });
+    assert.equal(db.get("SELECT 1 FROM sync_ops WHERE id = 'op-aaaa-0004'"), undefined);
+
+    // Lo de otra cuenta espera a que esa persona entre; lo mal formado no se aplica.
+    const results = await sync(
+        { ...op("op-aaaa-0005", "correct", third, { field: "topic", reason: "Es de doblado" }), userId: ids.lavSup2 },
+        op("op-aaaa-0006", "correct", third, { field: "color", reason: "x" }),
+        op("op-aaaa-0007", "correct", third, { field: "topic", reason: "Dice planchado, es doblado" }),
+    );
+    assert.deepEqual(results.map((r) => r.status), ["other-user", "invalid", "applied"]);
+    assert.equal(db.get<{ status: string }>("SELECT status FROM tasks WHERE id = ?", third)!.status, "en_revision");
+    assert.equal((await lavSup("POST", "/sync", { ops: [] })).status, 400);
+    assert.equal((await tinSup("POST", "/sync", { ops: [complete] })).body.results[0].status, "other-user");
+});
