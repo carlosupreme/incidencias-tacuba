@@ -9,9 +9,10 @@
 # (.github/workflows/version.yml). Sirve a mano si Actions está apagado.
 #
 # Qué número sube:
-#   - [mayor] en el título de algún commit   → 2.0.0   (cambio grande o que rompe algo)
-#   - [menor] en el título de algún commit   → 1.3.0
-#   - [parche] en el título de algún commit  → 1.2.1
+#   - [mayor] al final (o al inicio) del título de un commit   → 2.0.0   (cambio grande o que rompe algo)
+#   - [menor] al final (o al inicio) del título                → 1.3.0
+#   - [parche] al final (o al inicio) del título               → 1.2.1
+#     Ej.: git commit -m "Nuevo módulo de inventario [mayor]"
 #   - sin marca: si TODOS los commits empiezan con "Corrige", "Arregla" o "Fix" es
 #     parche; si no, menor (casi todo push trae algo nuevo).
 #
@@ -54,21 +55,25 @@ for registro in salida.split("\x1e"):
 if not commits:
     sys.exit(0)
 
-# Las marcas sólo cuentan en el título: en el cuerpo pueden aparecer como texto normal.
-texto = " ".join(t for t, _ in commits).lower()
+# Una marca cuenta sólo al principio o al final del título ("Reportes nuevos [menor]"):
+# mencionada a media frase o en el cuerpo es texto normal.
+def marca(titulo):
+    m = re.match(r"^\[(mayor|menor|parche)\]\s", titulo, re.I) or re.search(r"\s\[(mayor|menor|parche)\]$", titulo, re.I)
+    return m.group(1).lower() if m else None
+marcas = {marca(t) for t, _ in commits}
 mayor, menor, parche = (int(n) for n in re.findall(r"\d+", ultima)[:3])
 if not hay_ultima:
     nueva = (mayor, menor, parche)  # la primera es v1.0.0
-elif "[mayor]" in texto:
+elif "mayor" in marcas:
     nueva = (mayor + 1, 0, 0)
-elif "[menor]" in texto:
+elif "menor" in marcas:
     nueva = (mayor, menor + 1, 0)
-elif "[parche]" in texto or all(re.match(r"(corrige|corregir|arregla|arreglar|fix)", t, re.I) for t, _ in commits):
+elif "parche" in marcas or all(re.match(r"(corrige|corregir|arregla|arreglar|fix)", t, re.I) for t, _ in commits):
     nueva = (mayor, menor, parche + 1)
 else:
     nueva = (mayor, menor + 1, 0)
 
-limpiar = lambda s: re.sub(r" ?\[(mayor|menor|parche)\]", "", s, flags=re.I).rstrip()
+limpiar = lambda s: re.sub(r"^\[(mayor|menor|parche)\]\s+|\s+\[(mayor|menor|parche)\]$", "", s, flags=re.I).rstrip()
 notas = []
 for titulo, cuerpo in commits:  # git log: lo más reciente primero
     notas.append(f"- **{limpiar(titulo).strip()}**")
