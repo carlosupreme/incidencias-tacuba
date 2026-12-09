@@ -2,6 +2,8 @@
 
 Reemplaza la bitácora en Excel de incidencias reportadas por WhatsApp. Un número de WhatsApp dedicado escucha los grupos, cada reporte llega a una bandeja donde el administrador lo aprueba o lo rechaza, y al aprobarlo se crea la incidencia con folio consecutivo y las tareas para supervisión.
 
+**Manual técnico completo** (arquitectura, base de datos, Docker, Caddy, dominio, WhatsApp, IA, sin conexión, instalación, actualizaciones, operación, API y seguridad): carpeta [`docs/manual/`](docs/manual/). Hay un DOCX y un PDF por tema, y `Manual técnico completo.pdf` con todo junto. Las fuentes editables están en `docs/manual/fuentes/*.md`; después de editarlas se regenera con `cd docs/manual && npm install && npm run generar` (requiere LibreOffice).
+
 ## Cómo funciona
 
 1. **Entrada.** Evolution API (self-hosted) mantiene la sesión de WhatsApp del número del sistema y manda cada mensaje de grupo al backend por webhook. Sólo se registran los grupos marcados como monitoreados.

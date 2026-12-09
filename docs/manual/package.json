@@ -1,0 +1,12 @@
+{
+  "name": "bitacora-manual",
+  "private": true,
+  "type": "module",
+  "description": "Genera el manual técnico (DOCX y PDF) desde los archivos Markdown de esta carpeta.",
+  "scripts": {
+    "generar": "node generar.mjs"
+  },
+  "dependencies": {
+    "marked": "^16.0.0"
+  }
+}
