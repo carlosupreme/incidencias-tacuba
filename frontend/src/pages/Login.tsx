@@ -25,8 +25,7 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
             <form onSubmit={submit}>
                 <img className="icono" src="/icon-512.png" alt="" />
                 <div>
-                    <h1>Bitácora</h1>
-                    <p className="suave">Incidencias de lavandería institucional</p>
+                    <h1>Bitácora de incidencias</h1>
                 </div>
                 <div className="grupo">
                     <label>
